@@ -1,0 +1,116 @@
+# Post Scheduler
+
+Schedule posts (text, images or both) for Fosstodon and Bluesky from a page in your browser.
+It runs quietly on your Windows PC and publishes each post at the time you picked.
+
+## Install (once, about 15 minutes)
+
+1. **Install Python** from <https://www.python.org/downloads/>.
+   On the first installer screen, tick **"Add python.exe to PATH"**.
+2. **Put this folder somewhere permanent**, for example `C:\Users\<you>\PostScheduler`.
+   (Don't run it from Downloads or a zip file. Windows will need to find it at every log on.)
+3. **Double-click `setup.bat`.** It installs what the app needs, sets it to start whenever you
+   log on to Windows, and opens the Settings page.
+   If Windows says "access denied" while creating the startup task, right-click `setup.bat` and
+   choose **Run as administrator**.
+4. **Add your logins in Settings**, and click **Test connection** for each site:
+   - **Fosstodon:** Preferences → Development → New application. Tick only
+     `read:accounts`, `read:statuses`, `write:media` and `write:statuses`. Copy "Your access token".
+   - **Bluesky:** Settings → Privacy and security → App passwords → Add. Use that app password,
+     not your main password.
+5. Bookmark **<http://localhost:8080>**.
+
+## Day to day
+
+- **Calendar** shows a week at a time, like Outlook. **Click an empty time slot** to start a post at
+  that date and time, **drag a blue (scheduled) post** to move it, or **click a post** to edit it.
+  Colors: blue = scheduled, green = sent, red = failed, orange = skipped.
+  Hover over a post to see its full text and its status on each site. **Day** shows one day at a time
+  (and is the default on narrow screens). Times snap to 15 minutes when dragging.
+- **List** shows the same posts as a list, with Post now, Copy, Retry and Delete.
+- The calendar is the first page you see at <http://localhost:8080>.
+- **New post** → pick the date and time → write the text and/or attach an image → **Schedule post**.
+- The counters under the text box show how close you are to each site's limit
+  (Bluesky 300, Fosstodon 500).
+- Add an **image description** so people using screen readers get the joke too.
+- On the main page you can **Edit**, **Post now**, **Copy** (to reuse an old post) or **Delete**.
+- Each post shows its status on each site. "sent ↗" links to the published post.
+  If something fails, the error is shown with a **Retry** button.
+
+## Keeping the PC ready
+
+- **The PC needs to be on, awake and logged in** at posting time for Bluesky posts.
+  You can lock the screen; just don't sign out.
+  - Settings → System → Power: set **Sleep** to **Never** (at least when plugged in).
+  - Settings → Windows Update → Advanced options → **Active hours**: cover your posting times so
+    updates don't restart the PC then.
+- **Fosstodon posts scheduled at least 6 minutes ahead are handed to Fosstodon itself**, so they go
+  out on time even if your PC is off.
+- **Missed posts:** if the PC was off, missed posts go out as soon as it's back on (marked "sent late").
+  You can switch this to "skip" in Settings.
+- **Temporary problems** (site down, no internet) are retried automatically after 1, 5 and 15 minutes.
+  The app guards against duplicates when it retries.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `setup.bat` | Installs or updates the app and starts it |
+| `uninstall.bat` | Stops the app and removes it from startup (your posts are kept) |
+| `start-with-console.bat` | Runs the app in a window so you can see what it's doing (troubleshooting) |
+| `data\` | Your posts, images, settings and `app.log` (created on first run) |
+
+Passwords and tokens are kept in Windows Credential Manager, not in the data folder.
+
+**Back up** with Settings → Download backup (see below), or copy the `data` folder while the app is stopped.
+
+**Updating:** run `uninstall.bat`, replace the app files with the new ones (keep your `data` folder),
+then run `setup.bat` again.
+
+## Backup, and moving to another PC
+
+**Settings → Backup and restore.**
+
+- **Download backup** saves your posts, images and settings in one `.zip` file.
+  To include your Bluesky app password and Fosstodon token, enter a passphrase. They're encrypted
+  with it, so the file is safe to keep on a USB stick or in OneDrive. Without a passphrase, the
+  backup has no passwords in it.
+- **Restore backup** replaces everything on this PC with the backup's contents. A copy of what was
+  there is saved first in `data\backups\` (the last 5 are kept), so a restore can be undone by
+  restoring that copy.
+
+**Moving to a new PC**
+
+1. On the old PC: **Download backup** with a passphrase, then stop the app there
+   (`schtasks /end /tn "Post Scheduler"` and `schtasks /delete /tn "Post Scheduler" /f`).
+2. On the new PC: install Python, unzip the app, run `setup.bat`.
+3. Settings → **Restore backup**, choose the file and enter the passphrase.
+
+Posts whose time already passed when you restore are marked **Skipped** rather than sent, in case the
+old PC already sent them. Use **Send now** on any that didn't go out.
+
+## Troubleshooting
+
+- **The page won't open:** run `start-with-console.bat` and read the messages, or open `data\app.log`.
+- **"Port 8080 is in use":** another program is using that port. Change the port in Settings,
+  then restart the PC.
+- **Bluesky "login was rejected":** create a new app password and enter it in Settings.
+- **Fosstodon "login was rejected":** check the access token and the four scopes listed above.
+
+## For later: adding X or Threads
+
+Each site is one file in `app/platforms/`. A new site is a new class with `publish()`
+(and optionally `schedule_remote()`), registered in `app/platforms/__init__.py`.
+The pages and scheduler pick it up automatically.
+
+## Credits
+
+The calendar uses [FullCalendar](https://fullcalendar.io) 6.1 (MIT license), included in
+`app/static/fullcalendar/` so the app works without an internet connection.
+
+## Running the tests
+
+```
+.venv\Scripts\python.exe -m pip install pytest
+.venv\Scripts\python.exe -m pytest tests
+```
