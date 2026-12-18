@@ -1,0 +1,526 @@
+"""The web pages."""
+from __future__ import annotations
+
+import io
+import secrets
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from flask import (Blueprint, abort, flash, jsonify, redirect, render_template, request,
+                   send_file, send_from_directory, session, url_for)
+
+from . import backup, db, images, scheduler, settings
+from .platforms import PLATFORMS, PublishError, all_platforms, get
+
+bp = Blueprint("web", __name__)
+
+ACTIVE = ("pending", "scheduled_remote", "sending")
+
+
+# ---- helpers ----------------------------------------------------------------
+
+@bp.before_app_request
+def csrf_protect():
+    if request.method == "POST":
+        token = session.get("csrf")
+        sent = request.headers.get("X-CSRF-Token") or request.form.get("csrf")
+        if not token or sent != token:
+            abort(400, "This form expired. Go back, reload the page and try again.")
+
+
+@bp.app_context_processor
+def inject():
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_urlsafe(24)
+    age = None if scheduler.last_tick is None else int(time.time() - scheduler.last_tick)
+    return {"csrf_token": session["csrf"], "platforms": all_platforms(),
+            "scheduler_age": age, "tz_name": datetime.now().astimezone().tzname()}
+
+
+def local(iso_s: str) -> datetime:
+    return db.parse(iso_s).astimezone()
+
+
+@bp.app_template_filter("when")
+def fmt_when(iso_s: str) -> str:
+    dt = local(iso_s)
+    hour = dt.hour % 12 or 12
+    return f"{dt:%a, %b} {dt.day}, {dt.year} · {hour}:{dt.minute:02d} {'AM' if dt.hour < 12 else 'PM'}"
+
+
+def load_posts(where: str, args=(), order="ASC", limit=500) -> list[dict]:
+    posts = db.rows(f"SELECT * FROM posts WHERE {where} ORDER BY scheduled_at {order} LIMIT {int(limit)}", args)
+    if not posts:
+        return []
+    ids = [p["id"] for p in posts]
+    qs = ",".join("?" * len(ids))
+    deliveries = db.rows(f"SELECT * FROM deliveries WHERE post_id IN ({qs}) ORDER BY platform DESC", ids)
+    for p in posts:
+        p["deliveries"] = [d for d in deliveries if d["post_id"] == p["id"]]
+        for d in p["deliveries"]:
+            d["label"] = get(d["platform"]).label if d["platform"] in PLATFORMS else d["platform"]
+        p["editable"], p["why_locked"] = editability(p)
+    return posts
+
+
+def editability(post: dict) -> tuple[bool, str]:
+    statuses = {d["status"] for d in post["deliveries"]}
+    if statuses & {"sent", "sending"}:
+        return False, "This post has already gone out to at least one site."
+    due = db.parse(post["scheduled_at"]) <= db.utcnow()
+    if due and "scheduled_remote" in statuses:
+        return False, "The site is publishing this post right now. Try again in a minute."
+    return True, ""
+
+
+def cancel_remote(d: dict) -> str | None:
+    """Pull a post back from a site's own scheduler. Returns an error message or None."""
+    if d["status"] != "scheduled_remote":
+        return None
+    platform = get(d["platform"])
+    try:
+        platform.cancel_remote(d["remote_id"])
+    except PublishError as e:
+        return f"Couldn't reach {platform.label} to change its scheduled copy of this post ({e}). Try again in a moment."
+    db.execute("UPDATE deliveries SET status = 'pending', remote_id = NULL WHERE id = ?", (d["id"],))
+    d["status"], d["remote_id"] = "pending", None
+    return None
+
+
+def default_when() -> datetime:
+    nxt = (datetime.now() + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
+    return nxt
+
+
+# ---- pages ------------------------------------------------------------------
+
+@bp.route("/list")
+def index():
+    active_ids = "SELECT post_id FROM deliveries WHERE status IN ('pending','scheduled_remote','sending')"
+    upcoming = load_posts(f"id IN ({active_ids})")
+    history = load_posts(f"id NOT IN ({active_ids})", order="DESC", limit=100)
+    unconfigured = [p.label for p in all_platforms() if not p.is_configured()]
+    return render_template("index.html", upcoming=upcoming, history=history, unconfigured=unconfigured)
+
+
+@bp.route("/new", methods=["GET", "POST"])
+def new_post():
+    if request.method == "POST":
+        return save_post(None)
+    when = default_when()
+    date_s, time_s = when.strftime("%Y-%m-%d"), when.strftime("%H:%M")
+    try:  # a slot clicked on the calendar
+        picked = datetime.strptime(f"{request.args['date']} {request.args['time']}", "%Y-%m-%d %H:%M")
+        date_s, time_s = picked.strftime("%Y-%m-%d"), picked.strftime("%H:%M")
+    except (KeyError, ValueError):
+        pass
+    form = {"date": date_s, "time": time_s, "text": "", "alt_text": "",
+            "chosen": [p.key for p in all_platforms() if p.is_configured()] or list(PLATFORMS)}
+    return render_template("edit.html", post=None, form=form, errors=[],
+                           back=request.args.get("from"))
+
+
+@bp.route("/posts/<int:post_id>/edit", methods=["GET", "POST"])
+def edit_post(post_id: int):
+    posts = load_posts("id = ?", (post_id,))
+    if not posts:
+        abort(404)
+    post = posts[0]
+    if not post["editable"]:
+        flash(post["why_locked"], "error")
+        return redirect(url_for("web.index"))
+    if request.method == "POST":
+        return save_post(post)
+    when = local(post["scheduled_at"])
+    form = {"date": when.strftime("%Y-%m-%d"), "time": when.strftime("%H:%M"), "text": post["text"],
+            "alt_text": post["alt_text"], "chosen": [d["platform"] for d in post["deliveries"]]}
+    return render_template("edit.html", post=post, form=form, errors=[], back=request.args.get("from"))
+
+
+@bp.route("/posts/<int:post_id>/copy")
+def copy_post(post_id: int):
+    """Start a new post from an old one (handy for reposting a favorite)."""
+    post = db.one("SELECT * FROM posts WHERE id = ?", (post_id,))
+    if not post:
+        abort(404)
+    when = default_when()
+    chosen = [d["platform"] for d in db.rows("SELECT platform FROM deliveries WHERE post_id = ?", (post_id,))]
+    form = {"date": when.strftime("%Y-%m-%d"), "time": when.strftime("%H:%M"), "text": post["text"],
+            "alt_text": post["alt_text"], "chosen": chosen, "copy_image": post["image_file"]}
+    return render_template("edit.html", post=None, form=form, errors=[], back=request.args.get("from"))
+
+
+def save_post(existing: dict | None):
+    f = request.form
+    now_mode = f.get("action") == "now"
+    text = f.get("text", "").replace("\r\n", "\n").strip()
+    alt = f.get("alt_text", "").strip()
+    chosen = [k for k in PLATFORMS if f.get(f"platform_{k}")]
+    errors: list[str] = []
+
+    # When
+    when = None
+    if now_mode:
+        when = db.utcnow()
+    else:
+        try:
+            naive = datetime.strptime(f"{f.get('date', '')} {f.get('time', '')}", "%Y-%m-%d %H:%M")
+            when = naive.astimezone().astimezone(timezone.utc)
+            if when < db.utcnow() - timedelta(minutes=1):
+                errors.append("That date and time has already passed. Pick a later time, or use Post now.")
+        except ValueError:
+            errors.append("Please pick a date and a time.")
+
+    # Image
+    new_image = None
+    upload = request.files.get("image")
+    if upload and upload.filename:
+        data = upload.read()
+        try:
+            new_image = (data, images.validate(data))
+        except ValueError as e:
+            errors.append(str(e))
+    copy_image = f.get("copy_image") or None
+    if copy_image and not (db.UPLOAD_DIR / copy_image).is_file():
+        copy_image = None
+    keep_old = existing and existing["image_file"] and not f.get("remove_image")
+    has_image = bool(new_image or keep_old or copy_image)
+
+    # Content
+    if not text and not has_image:
+        errors.append("Write something or add an image.")
+    if not chosen:
+        errors.append("Choose at least one site to post to.")
+    for key in chosen:
+        p = get(key)
+        n = p.count(text)
+        if n > p.char_limit:
+            errors.append(f"Too long for {p.label}: {n} of {p.char_limit} characters.")
+    if len(alt) > 1500:
+        errors.append("Image description is too long (1,500 characters max).")
+
+    if errors:
+        form = {"date": f.get("date", ""), "time": f.get("time", ""), "text": text, "alt_text": alt,
+                "chosen": chosen, "copy_image": copy_image}
+        return render_template("edit.html", post=existing, form=form, errors=errors,
+                               back=request.form.get("from")), 400
+
+    # Pull back any copy a site is holding for us before changing anything.
+    if existing:
+        for d in existing["deliveries"]:
+            err = cancel_remote(d)
+            if err:
+                flash(err, "error")
+                return redirect(url_for("web.index"))
+
+    image_file = existing["image_file"] if keep_old else None
+    if new_image:
+        data, ext = new_image
+        image_file = uuid.uuid4().hex + ext
+        (db.UPLOAD_DIR / image_file).write_bytes(data)
+    elif copy_image and not existing:
+        image_file = copy_image  # shared with the original post
+    old_image = existing["image_file"] if existing else None
+
+    now_s, when_s = db.iso(db.utcnow()), db.iso(when)
+    with db.conn() as c:
+        c.execute("BEGIN")
+        if existing:
+            post_id = existing["id"]
+            c.execute("UPDATE posts SET text=?, image_file=?, alt_text=?, scheduled_at=?, updated_at=? WHERE id=?",
+                      (text, image_file, alt, when_s, now_s, post_id))
+            c.execute(f"DELETE FROM deliveries WHERE post_id = ? AND platform NOT IN ({','.join('?' * len(chosen))})",
+                      (post_id, *chosen))
+        else:
+            post_id = c.execute(
+                "INSERT INTO posts (text, image_file, alt_text, scheduled_at, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)", (text, image_file, alt, when_s, now_s, now_s)).lastrowid
+        for key in chosen:
+            c.execute(
+                "INSERT INTO deliveries (post_id, platform) VALUES (?, ?) "
+                "ON CONFLICT(post_id, platform) DO UPDATE SET status='pending', attempts=0, next_attempt_at=NULL, "
+                "remote_id=NULL, remote_tried=0, url=NULL, error=NULL, sent_at=NULL, late=0",
+                (post_id, key))
+        c.execute("COMMIT")
+
+    if old_image and old_image != image_file:
+        remove_image_if_unused(old_image)
+
+    missing = [get(k).label for k in chosen if not get(k).is_configured()]
+    if missing:
+        flash(f"Saved, but {' and '.join(missing)} {'isn' if len(missing) == 1 else 'aren'}'t set up yet. Add your login in Settings before the post time.", "warn")
+    elif now_mode:
+        flash("Posting now. Refresh in a few seconds to see the result.", "ok")
+    else:
+        flash(f"Scheduled for {fmt_when(when_s)}.", "ok")
+    scheduler.poke()
+    return redirect(back_url())
+
+
+def back_url() -> str:
+    """Go back to the List if that's where the user came from; otherwise to the
+    calendar, on the week of the post."""
+    if (request.form.get("from") or request.args.get("from")) == "list":
+        return url_for("web.index")
+    date_s = request.form.get("date") or request.args.get("date") or ""
+    return url_for("web.calendar", date=date_s) if date_s else url_for("web.calendar")
+
+
+def remove_image_if_unused(name: str) -> None:
+    if not db.one("SELECT id FROM posts WHERE image_file = ?", (name,)):
+        (db.UPLOAD_DIR / name).unlink(missing_ok=True)
+
+
+@bp.post("/posts/<int:post_id>/delete")
+def delete_post(post_id: int):
+    posts = load_posts("id = ?", (post_id,))
+    if not posts:
+        abort(404)
+    post = posts[0]
+    if any(d["status"] == "sending" for d in post["deliveries"]):
+        flash("This post is being sent right now. Try again in a moment.", "error")
+        return redirect(url_for("web.index"))
+    for d in post["deliveries"]:
+        if d["status"] == "scheduled_remote" and db.parse(post["scheduled_at"]) > db.utcnow():
+            err = cancel_remote(d)
+            if err:
+                flash(err, "error")
+                return redirect(url_for("web.index"))
+    db.execute("DELETE FROM posts WHERE id = ?", (post_id,))
+    if post["image_file"]:
+        remove_image_if_unused(post["image_file"])
+    sent = any(d["status"] == "sent" for d in post["deliveries"])
+    flash("Removed from the list." + (" (Posts already published stay on the sites.)" if sent else ""), "ok")
+    return redirect(url_for("web.index"))
+
+
+@bp.post("/posts/<int:post_id>/now")
+def post_now(post_id: int):
+    posts = load_posts("id = ?", (post_id,))
+    if not posts:
+        abort(404)
+    post = posts[0]
+    if not post["editable"]:
+        flash(post["why_locked"], "error")
+        return redirect(url_for("web.index"))
+    for d in post["deliveries"]:
+        err = cancel_remote(d)
+        if err:
+            flash(err, "error")
+            return redirect(url_for("web.index"))
+    now_s = db.iso(db.utcnow())
+    with db.conn() as c:
+        c.execute("BEGIN")
+        c.execute("UPDATE posts SET scheduled_at = ?, updated_at = ? WHERE id = ?", (now_s, now_s, post_id))
+        c.execute("UPDATE deliveries SET status='pending', attempts=0, next_attempt_at=NULL, error=NULL, "
+                  "remote_tried=1 WHERE post_id = ? AND status NOT IN ('sent','sending')", (post_id,))
+        c.execute("COMMIT")
+    scheduler.poke()
+    flash("Posting now. Refresh in a few seconds to see the result.", "ok")
+    return redirect(url_for("web.index"))
+
+
+@bp.post("/deliveries/<int:delivery_id>/retry")
+def retry(delivery_id: int):
+    n = db.execute("UPDATE deliveries SET status='pending', attempts=0, next_attempt_at=NULL, error=NULL, "
+                   "remote_tried=1 WHERE id = ? AND status IN ('failed','skipped')", (delivery_id,)).rowcount
+    if n:
+        scheduler.poke()
+        flash("Trying again now. Refresh in a few seconds.", "ok")
+    return redirect(url_for("web.index"))
+
+
+# ---- calendar ---------------------------------------------------------------
+
+@bp.route("/")
+@bp.route("/calendar")
+def calendar():
+    return render_template("calendar.html", initial_date=request.args.get("date", ""),
+                           unconfigured=[p.label for p in all_platforms() if not p.is_configured()])
+
+
+def overall_status(deliveries: list[dict]) -> str:
+    st = {d["status"] for d in deliveries}
+    if "failed" in st:
+        return "failed"
+    if st & {"pending", "scheduled_remote", "sending"}:
+        return "scheduled"
+    if "skipped" in st:
+        return "skipped"
+    return "sent"
+
+
+@bp.route("/api/events")
+def api_events():
+    """Posts between two dates, in the format the calendar expects."""
+    def to_utc(arg: str) -> str:
+        try:
+            return db.iso(datetime.fromisoformat(request.args[arg].replace("Z", "+00:00")))
+        except (KeyError, ValueError):
+            abort(400)
+    posts = load_posts("scheduled_at >= ? AND scheduled_at < ?", (to_utc("start"), to_utc("end")))
+    now = db.utcnow()
+    events = []
+    for p in posts:
+        start = db.parse(p["scheduled_at"])
+        status = overall_status(p["deliveries"])
+        movable = p["editable"] and start > now and status == "scheduled"
+        events.append({
+            "id": str(p["id"]),
+            "start": db.iso(start),
+            "end": db.iso(start + timedelta(minutes=30)),
+            "title": p["text"] or "(image only)",
+            "classNames": [f"ev-{status}"],
+            "startEditable": movable,
+            "extendedProps": {
+                "status": status,
+                "image": url_for("web.upload", name=p["image_file"]) if p["image_file"] else None,
+                "sites": ", ".join(f'{d["label"]}: {d["status"].replace("_remote", "").replace("_", " ")}'
+                                   for d in p["deliveries"]),
+                "editable": p["editable"],
+                "editUrl": url_for("web.edit_post", post_id=p["id"], **{"from": "calendar"}),
+                "listUrl": url_for("web.index") + f"#post-{p['id']}",
+            },
+        })
+    return jsonify(events)
+
+
+@bp.post("/api/posts/<int:post_id>/move")
+def api_move(post_id: int):
+    """Drag-and-drop on the calendar: give a post a new time."""
+    data = request.get_json(silent=True) or {}
+    try:
+        when = datetime.fromisoformat(str(data["start"]).replace("Z", "+00:00")).astimezone(timezone.utc)
+    except (KeyError, ValueError):
+        return jsonify(ok=False, error="That time wasn't understood."), 400
+    posts = load_posts("id = ?", (post_id,))
+    if not posts:
+        return jsonify(ok=False, error="That post no longer exists."), 404
+    post = posts[0]
+    if not post["editable"]:
+        return jsonify(ok=False, error=post["why_locked"]), 409
+    if when < db.utcnow() + timedelta(minutes=1):
+        return jsonify(ok=False, error="Pick a time in the future."), 400
+    for d in post["deliveries"]:
+        err = cancel_remote(d)
+        if err:
+            return jsonify(ok=False, error=err), 502
+    now_s, when_s = db.iso(db.utcnow()), db.iso(when)
+    with db.conn() as c:
+        c.execute("BEGIN")
+        c.execute("UPDATE posts SET scheduled_at = ?, updated_at = ? WHERE id = ?", (when_s, now_s, post_id))
+        c.execute("UPDATE deliveries SET status='pending', attempts=0, next_attempt_at=NULL, remote_id=NULL, "
+                  "remote_tried=0, error=NULL, late=0 WHERE post_id = ?", (post_id,))
+        c.execute("COMMIT")
+    scheduler.poke()
+    return jsonify(ok=True, message=f"Moved to {fmt_when(when_s)}.")
+
+
+@bp.route("/uploads/<path:name>")
+def upload(name: str):
+    return send_from_directory(db.UPLOAD_DIR, name)
+
+
+# ---- settings ---------------------------------------------------------------
+
+TEXT_SETTINGS = ["mastodon_instance", "mastodon_char_limit", "bluesky_handle", "bluesky_service",
+                 "late_policy", "late_minutes", "port"]
+
+
+def _save_settings(f) -> bool:
+    errors = []
+    for num, label in (("mastodon_char_limit", "Character limit"), ("late_minutes", "Late threshold"),
+                       ("port", "Port")):
+        if not f.get(num, "").strip().isdigit():
+            errors.append(f"{label} must be a number.")
+    for e in errors:
+        flash(e, "error")
+    if errors:
+        return False
+    restart = (f.get("port", "").strip() != settings.get("port")
+               or ("1" if f.get("allow_lan") else "0") != settings.get("allow_lan"))
+    for key in TEXT_SETTINGS:
+        settings.set(key, f.get(key, "").strip())
+    settings.set("allow_lan", "1" if f.get("allow_lan") else "0")
+    for key in ("mastodon_token", "bluesky_app_password"):
+        if f.get(key, "").strip():
+            settings.set(key, f[key].strip())
+        if f.get(f"clear_{key}"):
+            settings.set(key, "")
+    if restart:
+        flash("Restart the app (or the PC) for the port or network change to take effect.", "warn")
+    return True
+
+
+@bp.route("/settings", methods=["GET", "POST"])
+def settings_page():
+    if request.method == "POST":
+        if _save_settings(request.form):
+            flash("Settings saved.", "ok")
+        return redirect(url_for("web.settings_page"))
+    values = {k: settings.get(k) for k in TEXT_SETTINGS + ["allow_lan"]}
+    has_secret = {k: bool(settings.get(k)) for k in ("mastodon_token", "bluesky_app_password")}
+    return render_template("settings.html", values=values, has_secret=has_secret,
+                           storage=settings.secret_storage_name())
+
+
+@bp.post("/settings/test/<key>")
+def test_platform(key: str):
+    """Save whatever is in the form, then try logging in."""
+    if key not in PLATFORMS:
+        abort(404)
+    if not _save_settings(request.form):
+        return redirect(url_for("web.settings_page"))
+    p = get(key)
+    if not p.is_configured():
+        flash(f"{p.label}: fill in the login details first.", "error")
+    else:
+        try:
+            flash(f"Saved. {p.label}: connected as {p.test()}.", "ok")
+        except PublishError as e:
+            flash(str(e), "error")
+    return redirect(url_for("web.settings_page"))
+
+
+# ---- backup and restore -----------------------------------------------------
+
+@bp.post("/settings/backup")
+def make_backup():
+    passphrase = request.form.get("passphrase", "")
+    if passphrase or request.form.get("confirm"):
+        if len(passphrase) < 8:
+            flash("Choose a passphrase of at least 8 characters, or leave both boxes empty.", "error")
+            return redirect(url_for("web.settings_page") + "#backup")
+        if passphrase != request.form.get("confirm", ""):
+            flash("The two passphrases don't match.", "error")
+            return redirect(url_for("web.settings_page") + "#backup")
+    data = backup.create_backup(passphrase or None)
+    return send_file(io.BytesIO(data), mimetype="application/zip", as_attachment=True,
+                     download_name=backup.backup_filename())
+
+
+@bp.post("/settings/restore")
+def restore():
+    upload = request.files.get("backup")
+    if not upload or not upload.filename:
+        flash("Choose a backup file to restore.", "error")
+        return redirect(url_for("web.settings_page") + "#backup")
+    try:
+        result = backup.restore_backup(io.BytesIO(upload.read()), request.form.get("passphrase", ""),
+                                       bool(request.form.get("skip_credentials")))
+    except backup.BackupError as e:
+        flash(f"Nothing was changed. {e}", "error")
+        return redirect(url_for("web.settings_page") + "#backup")
+    plural = lambda n, word: f"{n} {word}{'' if n == 1 else 's'}"  # noqa: E731
+    msg = f"Restored {plural(result['posts'], 'post')} and {plural(result['images'], 'image')}"
+    if result["backup_date"]:
+        msg += f" from the backup made {fmt_when(result['backup_date'])}"
+    msg += "."
+    msg += (" Your passwords were restored too." if result["credentials"]
+            else " Passwords weren't in the backup (or were skipped), so this PC's saved ones were kept.")
+    flash(msg, "ok")
+    if result["overdue"]:
+        flash(f"{result['overdue']} post(s) whose time had already passed were marked Skipped instead of being "
+              "sent, in case the old PC already sent them. Use Send now on any that didn't go out.", "warn")
+    return redirect(url_for("web.calendar"))

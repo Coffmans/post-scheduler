@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Calendar · Post Scheduler{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+{% if unconfigured %}
+<div class="flash warn">{{ unconfigured | join(' and ') }} {{ 'is' if unconfigured|length == 1 else 'are' }} not set up yet. <a href="{{ url_for('web.settings_page') }}">Open Settings</a> to add your login.</div>
+{% endif %}
+<div class="cal-head">
+  <p class="help">Click an empty time slot to schedule a post there. Drag a scheduled post to move it.</p>
+  <ul class="legend">
+    <li><span class="dot ev-scheduled"></span>Scheduled</li>
+    <li><span class="dot ev-sent"></span>Sent</li>
+    <li><span class="dot ev-failed"></span>Failed</li>
+    <li><span class="dot ev-skipped"></span>Skipped</li>
+  </ul>
+</div>
+<div id="toast" class="toast" role="status" hidden></div>
+<div id="calendar" class="card cal"
+     data-events="{{ url_for('web.api_events') }}"
+     data-new="{{ url_for('web.new_post') }}"
+     data-move="{{ url_for('web.api_move', post_id=0) }}"
+     data-csrf="{{ csrf_token }}"
+     data-initial="{{ initial_date }}"></div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='fullcalendar/index.global.min.js') }}"></script>
+<script src="{{ url_for('static', filename='calendar.js') }}"></script>
+{% endblock %}

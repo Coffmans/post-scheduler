@@ -1,0 +1,43 @@
+<article class="post" id="post-{{ p.id }}">
+  {% if p.image_file %}<img class="thumb" src="{{ url_for('web.upload', name=p.image_file) }}" alt="{{ p.alt_text }}">{% endif %}
+  <div class="post-body">
+    <div class="when">{{ p.scheduled_at | when }}</div>
+    {% if p.text %}<p class="text">{{ p.text }}</p>{% else %}<p class="text muted">(image only)</p>{% endif %}
+    <ul class="chips">
+      {% for d in p.deliveries %}
+      <li class="chip s-{{ d.status }}">
+        <strong>{{ d.label }}</strong>
+        {% if d.status == 'pending' and d.error %}retrying
+        {% elif d.status == 'pending' %}scheduled
+        {% elif d.status == 'scheduled_remote' %}scheduled on {{ d.label }}
+        {% elif d.status == 'sending' %}sending…
+        {% elif d.status == 'sent' %}{% if d.url %}<a href="{{ d.url }}" target="_blank" rel="noopener">sent{% if d.late %} late{% endif %} ↗</a>{% else %}sent{% if d.late %} late{% endif %}{% endif %}
+        {% elif d.status == 'failed' %}failed
+        {% elif d.status == 'skipped' %}skipped
+        {% endif %}
+        {% if d.status in ('failed', 'skipped') %}
+        <form method="post" action="{{ url_for('web.retry', delivery_id=d.id) }}" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
+          <button class="link">{{ 'Send now' if d.status == 'skipped' else 'Retry' }}</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% for d in p.deliveries if d.error %}<p class="err">{{ d.error }}</p>{% endfor %}
+  </div>
+  <div class="actions">
+    {% if p.editable %}
+      <a class="btn" href="{{ url_for('web.edit_post', post_id=p.id, **{'from': 'list'}) }}">Edit</a>
+      {% if upcoming %}
+      <form method="post" action="{{ url_for('web.post_now', post_id=p.id) }}" onsubmit="return confirm('Publish this post right now?')">
+        <input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn">Post now</button>
+      </form>
+      {% endif %}
+    {% endif %}
+    <a class="btn" href="{{ url_for('web.copy_post', post_id=p.id, **{'from': 'list'}) }}">Copy</a>
+    <form method="post" action="{{ url_for('web.delete_post', post_id=p.id) }}" onsubmit="return confirm('Delete this post from the list?')">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn danger">Delete</button>
+    </form>
+  </div>
+</article>

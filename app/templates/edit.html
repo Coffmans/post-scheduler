@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit post' if post else 'New post' }} · Post Scheduler{% endblock %}
+{% block content %}
+<h1>{{ 'Edit post' if post else 'New post' }}</h1>
+{% if errors %}<div class="flash error"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+
+<form method="post" enctype="multipart/form-data" class="card form" id="post-form">
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+  {% if back %}<input type="hidden" name="from" value="{{ back }}">{% endif %}
+
+  <div class="row">
+    <label>Date <input type="date" name="date" value="{{ form.date }}" required></label>
+    <label>Time <input type="time" name="time" value="{{ form.time }}" required></label>
+  </div>
+
+  <label for="text">Post</label>
+  <textarea id="text" name="text" rows="6" placeholder="Today's joke…">{{ form.text }}</textarea>
+
+  <div class="counters">
+    {% for p in platforms %}
+    <label class="site">
+      <input type="checkbox" name="platform_{{ p.key }}" value="1" data-key="{{ p.key }}"
+             {{ 'checked' if p.key in form.chosen }}>
+      {{ p.label }}
+      <span class="count" data-counter="{{ p.key }}" data-limit="{{ p.char_limit }}">0 / {{ p.char_limit }}</span>
+      {% if not p.is_configured() %}<span class="muted">(not set up)</span>{% endif %}
+    </label>
+    {% endfor %}
+  </div>
+
+  <label>Image <span class="muted">(optional: JPG, PNG, GIF or WebP)</span>
+    <input type="file" name="image" id="image" accept="image/jpeg,image/png,image/gif,image/webp">
+  </label>
+  {% set current = post.image_file if post else form.get('copy_image') %}
+  <div id="preview" class="preview">
+    {% if current %}<img src="{{ url_for('web.upload', name=current) }}" alt="">{% endif %}
+  </div>
+  {% if post and post.image_file %}
+    <label class="check"><input type="checkbox" name="remove_image" value="1"> Remove this image</label>
+  {% elif form.get('copy_image') %}
+    <input type="hidden" name="copy_image" value="{{ form.copy_image }}">
+  {% endif %}
+
+  <label for="alt">Image description <span class="muted">(alt text, read aloud to people using screen readers)</span></label>
+  <textarea id="alt" name="alt_text" rows="2" maxlength="1500">{{ form.alt_text }}</textarea>
+
+  <div class="buttons">
+    <button class="btn primary" name="action" value="schedule">{{ 'Save changes' if post else 'Schedule post' }}</button>
+    <button class="btn" name="action" value="now" formnovalidate
+            onclick="return confirm('Publish this post right now?')">Post now</button>
+    <a class="btn plain" href="{{ url_for('web.index') if back == 'list' else url_for('web.calendar', date=form.date) }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

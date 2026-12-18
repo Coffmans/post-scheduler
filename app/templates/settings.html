@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Settings · Post Scheduler{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<form method="post" class="form" id="settings-form">
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+
+  <section class="card">
+    <h2>Fosstodon (Mastodon)</h2>
+    <p class="help">On Fosstodon, open <b>Preferences → Development → New application</b>. Name it "Post Scheduler",
+      leave the redirect URI as is, and tick only these scopes:
+      <code>read:accounts</code>, <code>read:statuses</code>, <code>write:media</code>, <code>write:statuses</code>.
+      Submit, open the application, and copy <b>Your access token</b> into the box below.</p>
+    <label>Server address <input name="mastodon_instance" value="{{ values.mastodon_instance }}"></label>
+    <label>Access token
+      <input type="password" name="mastodon_token" autocomplete="off"
+             placeholder="{{ 'Saved. Leave blank to keep it' if has_secret.mastodon_token else 'Paste your access token' }}">
+    </label>
+    {% if has_secret.mastodon_token %}<label class="check"><input type="checkbox" name="clear_mastodon_token" value="1"> Remove saved token</label>{% endif %}
+    <label>Character limit <input name="mastodon_char_limit" value="{{ values.mastodon_char_limit }}" inputmode="numeric" class="short"></label>
+    <button class="btn" formaction="{{ url_for('web.test_platform', key='mastodon') }}">Test connection</button>
+  </section>
+
+  <section class="card">
+    <h2>Bluesky</h2>
+    <p class="help">In Bluesky, open <b>Settings → Privacy and security → App passwords</b> and add one named
+      "Post Scheduler". Use that app password here, not your main password.</p>
+    <label>Handle <input name="bluesky_handle" value="{{ values.bluesky_handle }}" placeholder="you.bsky.social"></label>
+    <label>App password
+      <input type="password" name="bluesky_app_password" autocomplete="off"
+             placeholder="{{ 'Saved. Leave blank to keep it' if has_secret.bluesky_app_password else 'xxxx-xxxx-xxxx-xxxx' }}">
+    </label>
+    {% if has_secret.bluesky_app_password %}<label class="check"><input type="checkbox" name="clear_bluesky_app_password" value="1"> Remove saved app password</label>{% endif %}
+    <details><summary>Advanced</summary>
+      <label>Login server <input name="bluesky_service" value="{{ values.bluesky_service }}"></label>
+      <p class="help">Leave as https://bsky.social unless your account is on a self-hosted server.</p>
+    </details>
+    <button class="btn" formaction="{{ url_for('web.test_platform', key='bluesky') }}">Test connection</button>
+  </section>
+
+  <section class="card">
+    <h2>If the PC was off or asleep</h2>
+    <p class="help">Fosstodon posts scheduled at least 6 minutes ahead are held by Fosstodon itself and go out on
+      time even when this PC is off. Bluesky posts need this PC to be on.</p>
+    <label class="check"><input type="radio" name="late_policy" value="send" {{ 'checked' if values.late_policy != 'skip' }}>
+      Send missed posts as soon as the PC is back on</label>
+    <label class="check"><input type="radio" name="late_policy" value="skip" {{ 'checked' if values.late_policy == 'skip' }}>
+      Skip missed posts (you can still send them by hand)</label>
+    <label>A post counts as missed after <input name="late_minutes" value="{{ values.late_minutes }}" inputmode="numeric" class="short"> minutes</label>
+  </section>
+
+  <section class="card">
+    <h2>Access</h2>
+    <label class="check"><input type="checkbox" name="allow_lan" value="1" {{ 'checked' if values.allow_lan == '1' }}>
+      Let other devices on my home network open this page</label>
+    <p class="help">Off by default: only this PC can open the page. If you turn it on, anyone on your Wi‑Fi can
+      reach it, and Windows may ask you to allow Python through the firewall.</p>
+    <label>Port <input name="port" value="{{ values.port }}" inputmode="numeric" class="short"></label>
+    <p class="help">Passwords and tokens are stored in {{ storage }}.</p>
+  </section>
+
+  <div class="buttons"><button class="btn primary">Save settings</button></div>
+</form>
+
+<h2 id="backup">Backup and restore</h2>
+<section class="card">
+  <h2>Back up</h2>
+  <p class="help">Saves your posts, images and settings in one file. Keep it somewhere safe, such as a USB stick
+    or OneDrive. To include your Bluesky app password and Fosstodon token, choose a passphrase: they are
+    then locked with it, and you'll need it to restore them. Leave the boxes empty to back up without them.</p>
+  <form method="post" action="{{ url_for('web.make_backup') }}" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <div class="row">
+      <label>Passphrase <span class="muted">(optional, 8+ characters)</span>
+        <input type="password" name="passphrase" autocomplete="new-password"></label>
+      <label>Type it again
+        <input type="password" name="confirm" autocomplete="new-password"></label>
+    </div>
+    <button class="btn primary">Download backup</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Restore</h2>
+  <p class="help"><b>This replaces all posts, images and settings on this PC</b> with the ones in the backup.
+    A copy of what's here now is saved first in the <code>data\backups</code> folder.
+    If you're moving from another PC, <b>stop the app there first</b> so posts don't go out twice.</p>
+  <form method="post" action="{{ url_for('web.restore') }}" enctype="multipart/form-data" class="form"
+        onsubmit="return confirm('Replace all posts and settings on this PC with the ones in this backup?')">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label>Backup file <input type="file" name="backup" accept=".zip,application/zip" required></label>
+    <label>Passphrase <span class="muted">(if you set one when making the backup)</span>
+      <input type="password" name="passphrase" autocomplete="off"></label>
+    <label class="check"><input type="checkbox" name="skip_credentials" value="1">
+      Restore without passwords (keep the ones saved on this PC)</label>
+    <button class="btn danger">Restore backup</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,22 @@
+# Your posts, images, settings, logs and backups (never commit these)
+data/
+
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Logs and stray backups
+*.log
+*backup*.zip
+
+# Windows and editor clutter
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

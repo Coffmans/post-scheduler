@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+{% if unconfigured %}
+<div class="flash warn">{{ unconfigured | join(' and ') }} {{ 'is' if unconfigured|length == 1 else 'are' }} not set up yet. <a href="{{ url_for('web.settings_page') }}">Open Settings</a> to add your login.</div>
+{% endif %}
+
+<h1>Upcoming</h1>
+{% if upcoming %}
+  {% for p in upcoming %}{% with upcoming = true %}{% include "_post.html" %}{% endwith %}{% endfor %}
+{% else %}
+  <div class="empty">Nothing scheduled. <a href="{{ url_for('web.new_post', **{'from': 'list'}) }}">Create a post</a>.</div>
+{% endif %}
+
+{% if history %}
+<h2>Sent and past posts</h2>
+{% for p in history %}{% with upcoming = false %}{% include "_post.html" %}{% endwith %}{% endfor %}
+{% endif %}
+{% endblock %}
