@@ -64,6 +64,17 @@ def test_connect_flow(client, sites):
     assert settings.get("tumblr_blog") == "puns-only"
 
 
+def test_connect_when_tumblr_refuses_the_callback_address(client, sites):
+    sites.tumblr_refuse_callback = True
+    r = client.post("/settings/tumblr/connect", data=settings_form(
+        client, tumblr_consumer_key="ck", tumblr_consumer_secret="cs"))
+    assert urlparse(r.headers["Location"]).netloc == "www.tumblr.com"
+    tries = [c for c in sites.calls if c[1].endswith("request_token")]
+    assert len(tries) == 2 and "oauth_callback" not in tries[1][2]["headers"]["Authorization"]
+    r = client.get("/settings/tumblr/callback?oauth_token=temp&oauth_verifier=v", follow_redirects=True)
+    assert "Connected to Tumblr" in r.get_data(as_text=True)
+
+
 def test_callback_rejects_a_stale_or_refused_sign_in(client, sites):
     settings.set("tumblr_consumer_key", "ck")
     settings.set("tumblr_consumer_secret", "cs")
