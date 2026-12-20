@@ -54,7 +54,7 @@ button.link { background: none; border: 0; color: var(--accent); cursor: pointer
 .form label { display: block; font-weight: 600; margin: 14px 0 4px; }
 .form label.check, .form label.site { font-weight: 400; }
 .form input[type=text], .form input:not([type]), .form input[type=password], .form input[type=date],
-.form input[type=time], .form textarea { display: block; width: 100%; margin-top: 4px; padding: 9px 11px; font: inherit;
+.form input[type=time], .form select, .form textarea { display: block; width: 100%; margin-top: 4px; padding: 9px 11px; font: inherit;
   border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
 .form input.short { width: 100px; display: inline-block; }
 .form textarea { resize: vertical; }

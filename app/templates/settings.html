@@ -55,10 +55,47 @@
     <button class="btn" formaction="{{ url_for('web.test_platform', key='bluesky') }}">Test connection</button>
   </section>
 
+  <section class="card" id="tumblr">
+    <h2>Tumblr</h2>
+    {% if not tumblr.connected %}
+    <p class="help">Once only: open <a href="https://www.tumblr.com/oauth/apps" target="_blank" rel="noopener">tumblr.com/oauth/apps</a>
+      and click <b>Register application</b>. Name it "Post Scheduler", and fill in the required boxes
+      (any website and email of yours will do). For <b>Default callback URL</b> enter
+      <code>{{ tumblr.callback }}</code>, and the same address under <b>OAuth2 redirect URLs</b> if it asks. Register it, then copy the
+      <b>OAuth Consumer Key</b> and <b>Secret Key</b> into the boxes below and click <b>Connect Tumblr</b>.</p>
+    {% endif %}
+    <label>OAuth consumer key <input name="tumblr_consumer_key" value="{{ tumblr.consumer_key }}" autocomplete="off"></label>
+    <label>Secret key
+      <input type="password" name="tumblr_consumer_secret" autocomplete="off"
+             placeholder="{{ 'Saved. Leave blank to keep it' if has_secret.tumblr_consumer_secret else 'Paste the secret key' }}">
+    </label>
+    {% if tumblr.connected %}
+      <p class="help">Connected{% if tumblr.user %} as <b>{{ tumblr.user }}</b>{% endif %}.</p>
+      {% if tumblr.blogs %}
+      <label>Post to this blog
+        <select name="tumblr_blog">
+          {% for b in tumblr.blogs %}
+          <option value="{{ b.name }}" {{ 'selected' if b.name == tumblr.blog }}>{{ b.title }}{% if b.title != b.name %} ({{ b.name }}){% endif %}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      <div class="buttons">
+        <button class="btn" formaction="{{ url_for('web.test_platform', key='tumblr') }}">Test connection</button>
+        <button class="btn" formaction="{{ url_for('web.tumblr_connect') }}">Connect again</button>
+        <label class="check"><input type="checkbox" name="tumblr_disconnect" value="1"> Disconnect Tumblr when I save</label>
+      </div>
+    {% else %}
+      <button class="btn primary" formaction="{{ url_for('web.tumblr_connect') }}">Connect Tumblr</button>
+      <p class="help">This opens Tumblr's own page, where you sign in and click <b>Allow</b>. You come back here
+        afterwards and pick which of your blogs to post to.</p>
+    {% endif %}
+  </section>
+
   <section class="card">
     <h2>If the PC was off or asleep</h2>
-    <p class="help">Mastodon posts (Fosstodon, me.dm and so on) scheduled at least 6 minutes ahead are held by the
-      server itself and go out on time even when this PC is off. Bluesky posts need this PC to be on.</p>
+    <p class="help">Mastodon (Fosstodon, me.dm and so on) and Tumblr posts scheduled at least 6 minutes ahead are
+      held by the site itself and go out on time even when this PC is off. Bluesky posts need this PC to be on.</p>
     <label class="check"><input type="radio" name="late_policy" value="send" {{ 'checked' if values.late_policy != 'skip' }}>
       Send missed posts as soon as the PC is back on</label>
     <label class="check"><input type="radio" name="late_policy" value="skip" {{ 'checked' if values.late_policy == 'skip' }}>
@@ -83,7 +120,7 @@
 <section class="card">
   <h2>Back up</h2>
   <p class="help">Saves your posts, images and settings in one file. Keep it somewhere safe, such as a USB stick
-    or OneDrive. To include your Bluesky app password and Mastodon tokens, choose a passphrase: they are
+    or OneDrive. To include your Bluesky app password, Mastodon tokens and Tumblr keys, choose a passphrase: they are
     then locked with it, and you'll need it to restore them. Leave the boxes empty to back up without them.</p>
   <form method="post" action="{{ url_for('web.make_backup') }}" class="form">
     <input type="hidden" name="csrf" value="{{ csrf_token }}">

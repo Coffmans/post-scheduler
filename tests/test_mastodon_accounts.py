@@ -31,7 +31,7 @@ def test_labels():
 
 
 def test_registry_lists_every_account(two_accounts):
-    assert platforms.keys() == ["mastodon", "mastodon2", "bluesky"]
+    assert platforms.keys() == ["mastodon", "mastodon2", "bluesky", "tumblr"]
     m2 = platforms.get("mastodon2")
     assert m2.base == "https://me.dm" and m2.label == "me.dm" and m2.is_configured()
     assert platforms.known("mastodon7") and not platforms.known("mastodon1") and not platforms.known("x")

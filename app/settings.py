@@ -15,12 +15,15 @@ DEFAULTS = {
     "mastodon_char_limit": "500",
     "bluesky_handle": "",
     "bluesky_service": "https://bsky.social",
+    "tumblr_consumer_key": "",
+    "tumblr_blog": "",
     "late_policy": "send",      # send | skip
     "late_minutes": "10",
     "allow_lan": "0",
     "port": "8080",
 }
-SECRETS = {"mastodon_token", "bluesky_app_password"}
+SECRETS = {"mastodon_token", "bluesky_app_password",
+           "tumblr_consumer_secret", "tumblr_token", "tumblr_token_secret"}
 KEYRING_SERVICE = "PostScheduler"
 
 # The first Mastodon account uses the "mastodon_..." keys. Each extra account
