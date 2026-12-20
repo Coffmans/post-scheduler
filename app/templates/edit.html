@@ -28,9 +28,10 @@
     {% endfor %}
   </div>
 
-  <label>Image <span class="muted">(optional: JPG, PNG, GIF or WebP)</span>
+  <label>Image <span class="muted">(optional: JPG, PNG, GIF or WebP. Browse, paste with Ctrl+V, or drag one onto this form)</span>
     <input type="file" name="image" id="image" accept="image/jpeg,image/png,image/gif,image/webp">
   </label>
+  <div id="image-note" class="muted" role="status" aria-live="polite"></div>
   {% set current = post.image_file if post else form.get('copy_image') %}
   <div id="preview" class="preview">
     {% if current %}<img src="{{ url_for('web.upload', name=current) }}" alt="">{% endif %}
