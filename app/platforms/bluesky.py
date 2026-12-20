@@ -96,6 +96,7 @@ class Session:
 
 class Bluesky(Platform):
     key = "bluesky"
+    kind = "bluesky"
     label = "Bluesky"
     char_limit = 300
 

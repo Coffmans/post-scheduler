@@ -5,21 +5,38 @@
 <form method="post" class="form" id="settings-form">
   <input type="hidden" name="csrf" value="{{ csrf_token }}">
 
-  <section class="card">
-    <h2>Fosstodon (Mastodon)</h2>
-    <p class="help">On Fosstodon, open <b>Preferences → Development → New application</b>. Name it "Post Scheduler",
+  {% for a in accounts %}
+  <section class="card" id="{{ a.key }}">
+    <h2>{{ a.label }} (Mastodon)</h2>
+    {% if a.first %}
+    <p class="help">Works with any Mastodon server, such as Fosstodon or me.dm. On the server's website, open
+      <b>Preferences → Development → New application</b>. Name it "Post Scheduler",
       leave the redirect URI as is, and tick only these scopes:
       <code>read:accounts</code>, <code>read:statuses</code>, <code>write:media</code>, <code>write:statuses</code>.
       Submit, open the application, and copy <b>Your access token</b> into the box below.</p>
-    <label>Server address <input name="mastodon_instance" value="{{ values.mastodon_instance }}"></label>
+    {% else %}
+    <p class="help">Same steps as above, on this account's server: Preferences → Development → New application,
+      the same four scopes, then copy <b>Your access token</b> here.</p>
+    {% endif %}
+    <label>Server address <input name="{{ a.key }}_instance" value="{{ a.instance }}" placeholder="https://me.dm"></label>
     <label>Access token
-      <input type="password" name="mastodon_token" autocomplete="off"
-             placeholder="{{ 'Saved. Leave blank to keep it' if has_secret.mastodon_token else 'Paste your access token' }}">
+      <input type="password" name="{{ a.key }}_token" autocomplete="off"
+             placeholder="{{ 'Saved. Leave blank to keep it' if a.has_token else 'Paste your access token' }}">
     </label>
-    {% if has_secret.mastodon_token %}<label class="check"><input type="checkbox" name="clear_mastodon_token" value="1"> Remove saved token</label>{% endif %}
-    <label>Character limit <input name="mastodon_char_limit" value="{{ values.mastodon_char_limit }}" inputmode="numeric" class="short"></label>
-    <button class="btn" formaction="{{ url_for('web.test_platform', key='mastodon') }}">Test connection</button>
+    {% if a.has_token %}<label class="check"><input type="checkbox" name="clear_{{ a.key }}_token" value="1"> Remove saved token</label>{% endif %}
+    <label>Name shown in the app <span class="muted">(optional)</span>
+      <input name="{{ a.key }}_name" value="{{ a.name }}" placeholder="{{ a.label }}"></label>
+    <p class="help">Character limit: {{ '{:,}'.format(a.char_limit) }}. It's read from the server when you
+      change the address or click Test connection.</p>
+    <div class="buttons">
+      <button class="btn" formaction="{{ url_for('web.test_platform', key=a.key) }}">Test connection</button>
+      {% if not a.first %}
+      <label class="check"><input type="checkbox" name="remove_{{ a.key }}" value="1"> Remove this account when I save</label>
+      {% endif %}
+    </div>
   </section>
+  {% endfor %}
+  <div class="buttons add-account"><button class="btn" name="add_mastodon" value="1">Add another Mastodon account</button></div>
 
   <section class="card">
     <h2>Bluesky</h2>
@@ -40,8 +57,8 @@
 
   <section class="card">
     <h2>If the PC was off or asleep</h2>
-    <p class="help">Fosstodon posts scheduled at least 6 minutes ahead are held by Fosstodon itself and go out on
-      time even when this PC is off. Bluesky posts need this PC to be on.</p>
+    <p class="help">Mastodon posts (Fosstodon, me.dm and so on) scheduled at least 6 minutes ahead are held by the
+      server itself and go out on time even when this PC is off. Bluesky posts need this PC to be on.</p>
     <label class="check"><input type="radio" name="late_policy" value="send" {{ 'checked' if values.late_policy != 'skip' }}>
       Send missed posts as soon as the PC is back on</label>
     <label class="check"><input type="radio" name="late_policy" value="skip" {{ 'checked' if values.late_policy == 'skip' }}>
@@ -66,7 +83,7 @@
 <section class="card">
   <h2>Back up</h2>
   <p class="help">Saves your posts, images and settings in one file. Keep it somewhere safe, such as a USB stick
-    or OneDrive. To include your Bluesky app password and Fosstodon token, choose a passphrase: they are
+    or OneDrive. To include your Bluesky app password and Mastodon tokens, choose a passphrase: they are
     then locked with it, and you'll need it to restore them. Leave the boxes empty to back up without them.</p>
   <form method="post" action="{{ url_for('web.make_backup') }}" class="form">
     <input type="hidden" name="csrf" value="{{ csrf_token }}">

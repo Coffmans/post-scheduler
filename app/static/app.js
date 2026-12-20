@@ -17,7 +17,7 @@
       const key = el.dataset.counter;
       const limit = +el.dataset.limit;
       const box = form.querySelector(`input[data-key="${key}"]`);
-      const n = (counters[key] || ((s) => s.length))(t);
+      const n = (counters[el.dataset.kind] || ((s) => s.length))(t);
       el.textContent = `${n} / ${limit}`;
       el.classList.toggle("over", n > limit && box.checked);
       el.classList.toggle("off", !box.checked);

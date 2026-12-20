@@ -25,7 +25,7 @@ class FakeResp:
 
 
 class FakeSites:
-    """Pretends to be Fosstodon and Bluesky."""
+    """Pretends to be Mastodon servers (Fosstodon, me.dm) and Bluesky."""
 
     def __init__(self):
         self.calls = []
@@ -35,6 +35,7 @@ class FakeSites:
         self.bsky_records = {}      # rkey -> record
         self.fail_next = {}         # path fragment -> list of status codes to return
         self.counter = 100
+        self.limits = {"fosstodon.org": 500, "me.dm": 1000}   # max characters per Mastodon server
 
     def request(self, method, url, **kw):
         self.calls.append((method, url, kw))
@@ -43,6 +44,10 @@ class FakeSites:
                 return FakeResp(codes.pop(0), {"error": "boom", "message": "boom"})
         self.counter += 1
         # --- Mastodon ---
+        if url.endswith("/api/v2/instance"):
+            host = url.split("/")[2]
+            return FakeResp(200, {"domain": host, "configuration": {"statuses": {
+                "max_characters": self.limits.get(host, 500)}}})
         if url.endswith("/api/v1/accounts/verify_credentials"):
             return FakeResp(200, {"acct": "tester"})
         if url.endswith("/api/v2/media"):

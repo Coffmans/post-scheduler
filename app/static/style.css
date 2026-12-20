@@ -67,6 +67,7 @@ button.link { background: none; border: 0; color: var(--accent); cursor: pointer
 .count.off { opacity: .45; }
 .preview img { max-width: 260px; max-height: 260px; border-radius: 8px; margin-top: 10px; }
 .buttons { display: flex; gap: 10px; margin-top: 22px; }
+.buttons.add-account { margin: 0 0 22px; }
 .help { color: var(--muted); font-size: .9rem; margin: 4px 0 8px; }
 code { font-size: .85em; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
 details { margin: 10px 0; }

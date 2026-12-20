@@ -1,4 +1,4 @@
-"""Mastodon (Fosstodon or any other instance)."""
+"""Mastodon (Fosstodon, me.dm or any other server). One instance per account."""
 from __future__ import annotations
 
 import re
@@ -16,29 +16,74 @@ MENTION_RE = re.compile(r"(@[\w.]+)@[\w.-]+\w")
 MAX_UPLOAD = 8 * 1024 * 1024
 
 
+DEFAULT_LIMIT = 500
+
+
+def normalize_url(url: str) -> str:
+    url = (url or "").strip().rstrip("/")
+    if url and not url.startswith("http"):
+        url = "https://" + url
+    return url
+
+
+def label_for(base: str) -> str:
+    """A short name from the server address: fosstodon.org -> Fosstodon, me.dm -> me.dm."""
+    host = urlparse(base).hostname or ""
+    if not host:
+        return "Mastodon"
+    first = host.split(".")[0]
+    return first.capitalize() if len(first) > 3 else host
+
+
 class Mastodon(Platform):
-    key = "mastodon"
+    kind = "mastodon"
     supports_remote_schedule = True
+
+    def __init__(self, key: str = "mastodon"):
+        self.key = key
+
+    def setting(self, name: str) -> str:
+        return settings.get(f"{self.key}_{name}")
 
     # ---- settings ----
     @property
     def base(self) -> str:
-        url = settings.get("mastodon_instance").strip().rstrip("/")
-        if url and not url.startswith("http"):
-            url = "https://" + url
-        return url
+        return normalize_url(self.setting("instance"))
 
     @property
     def label(self) -> str:
-        host = urlparse(self.base).hostname or "mastodon"
-        return host.split(".")[0].capitalize()
+        return self.setting("name").strip() or label_for(self.base)
 
     @property
     def char_limit(self) -> int:
         try:
-            return int(settings.get("mastodon_char_limit"))
+            return int(self.setting("char_limit"))
         except ValueError:
-            return 500
+            return DEFAULT_LIMIT
+
+    def fetch_char_limit(self) -> int | None:
+        """Ask the server for its post length limit and remember it. None if it can't say."""
+        limit = None
+        for path in ("/api/v2/instance", "/api/v1/instance"):
+            try:
+                r = requests.get(self.base + path, timeout=15)
+                if not r.ok:
+                    continue
+                info = r.json()
+                limit = (((info.get("configuration") or {}).get("statuses") or {}).get("max_characters")
+                         or info.get("max_toot_chars"))
+            except (requests.RequestException, ValueError, AttributeError):
+                continue
+            if limit:
+                break
+        try:
+            limit = int(limit)
+        except (TypeError, ValueError):
+            return None
+        if limit > 0:
+            settings.set(f"{self.key}_char_limit", str(limit))
+            return limit
+        return None
 
     def count(self, text: str) -> int:
         # Mastodon counts every link as 23 characters, and mentions without the domain.
@@ -47,12 +92,12 @@ class Mastodon(Platform):
         return len(text)
 
     def is_configured(self) -> bool:
-        return bool(self.base and settings.get("mastodon_token"))
+        return bool(self.base and self.setting("token"))
 
     # ---- HTTP ----
     def _req(self, method: str, path: str, ok=(200,), **kw) -> requests.Response:
         headers = kw.pop("headers", {})
-        headers["Authorization"] = f"Bearer {settings.get('mastodon_token')}"
+        headers["Authorization"] = f"Bearer {self.setting('token')}"
         try:
             r = requests.request(method, self.base + path, headers=headers, timeout=60, **kw)
         except requests.RequestException as e:
@@ -63,6 +108,7 @@ class Mastodon(Platform):
 
     def test(self) -> str:
         acct = self._req("GET", "/api/v1/accounts/verify_credentials").json()
+        self.fetch_char_limit()
         return "@" + acct.get("acct", "?")
 
     def _upload(self, post: dict) -> list[str]:

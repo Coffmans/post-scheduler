@@ -22,7 +22,7 @@
       <input type="checkbox" name="platform_{{ p.key }}" value="1" data-key="{{ p.key }}"
              {{ 'checked' if p.key in form.chosen }}>
       {{ p.label }}
-      <span class="count" data-counter="{{ p.key }}" data-limit="{{ p.char_limit }}">0 / {{ p.char_limit }}</span>
+      <span class="count" data-counter="{{ p.key }}" data-kind="{{ p.kind }}" data-limit="{{ p.char_limit }}">0 / {{ p.char_limit }}</span>
       {% if not p.is_configured() %}<span class="muted">(not set up)</span>{% endif %}
     </label>
     {% endfor %}
