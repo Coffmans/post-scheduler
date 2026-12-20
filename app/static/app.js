@@ -29,12 +29,83 @@
 
   const file = document.getElementById("image");
   const preview = document.getElementById("preview");
-  file.addEventListener("change", () => {
+  const imageNote = document.getElementById("image-note");
+  const ACCEPTED = (file.getAttribute("accept") || "").split(",");
+
+  function showPreview() {
     preview.innerHTML = "";
     if (file.files[0]) {
       const img = document.createElement("img");
       img.src = URL.createObjectURL(file.files[0]);
       preview.appendChild(img);
     }
+  }
+  file.addEventListener("change", () => {
+    if (imageNote) imageNote.textContent = "";
+    showPreview();
   });
+
+  // Put a pasted or dropped image into the file box, so it uploads exactly
+  // like one picked with Browse.
+  function useImage(f, how) {
+    if (!ACCEPTED.includes(f.type)) {
+      if (imageNote) imageNote.textContent = "Please use a JPG, PNG, GIF or WebP image.";
+      return;
+    }
+    const dt = new DataTransfer();
+    dt.items.add(f);
+    file.files = dt.files;
+    showPreview();
+    if (imageNote) imageNote.textContent = `Image ${how === "pasted" ? "pasted" : "added"}.`;
+  }
+
+  function firstImage(list) {
+    for (const f of list || []) if (f.type.startsWith("image/")) return f;
+    return null;
+  }
+
+  document.addEventListener("paste", (e) => {
+    const cd = e.clipboardData;
+    if (!cd) return;
+    const img = firstImage(cd.files);
+    if (!img) return;
+    // When pasting into a text box and the clipboard also holds text (a
+    // spreadsheet or Word copy, say), paste the text as usual.
+    const t = e.target;
+    const inText = t && (t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && t.type !== "file"));
+    if (inText && cd.getData("text/plain")) return;
+    e.preventDefault();
+    useImage(img, "pasted");
+  });
+
+  function hasFiles(e) {
+    return e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  }
+  let depth = 0;
+  form.addEventListener("dragenter", (e) => {
+    if (!hasFiles(e)) return;
+    depth++;
+    form.classList.add("dragging");
+  });
+  form.addEventListener("dragleave", () => {
+    if (depth && --depth === 0) form.classList.remove("dragging");
+  });
+  form.addEventListener("dragover", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  });
+  form.addEventListener("drop", (e) => {
+    depth = 0;
+    form.classList.remove("dragging");
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    const img = firstImage(e.dataTransfer.files);
+    if (img) useImage(img, "dropped");
+    else if (imageNote) imageNote.textContent = "That isn't an image file.";
+  });
+  // A file dropped just outside the form shouldn't open in the browser
+  // and lose the post.
+  window.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+  window.addEventListener("drop", (e) => { if (hasFiles(e)) e.preventDefault(); });
 })();

@@ -65,6 +65,7 @@ button.link { background: none; border: 0; color: var(--accent); cursor: pointer
 .count { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .88rem; }
 .count.over { color: var(--bad); font-weight: 700; }
 .count.off { opacity: .45; }
+.form.dragging { outline: 3px dashed var(--accent, #3b82f6); outline-offset: 4px; }
 .preview img { max-width: 260px; max-height: 260px; border-radius: 8px; margin-top: 10px; }
 .buttons { display: flex; gap: 10px; margin-top: 22px; }
 .buttons.add-account { margin: 0 0 22px; }
