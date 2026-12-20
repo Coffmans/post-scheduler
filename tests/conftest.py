@@ -38,6 +38,11 @@ class FakeSites:
         self.limits = {"fosstodon.org": 500, "me.dm": 1000}   # max characters per Mastodon server
         self.tumblr_posts = {}      # id -> {"blog", "body", "image"}
         self.tumblr_refuse_callback = False
+        self.imgbb_uploads = []     # (params, form) of each ImgBB upload
+        self.threads_containers = {}  # id -> {"fields", "status"}
+        self.threads_posts = {}     # media id -> container fields
+        self.threads_status_sequence = []   # statuses to report before FINISHED
+        self.threads_refreshes = 0
 
     def request(self, method, url, **kw):
         self.calls.append((method, url, kw))
@@ -47,6 +52,10 @@ class FakeSites:
         self.counter += 1
         if "tumblr.com" in url:
             return self.tumblr(method, url, **kw)
+        if "imgbb.com" in url:
+            return self.imgbb(method, url, **kw)
+        if "graph.threads.com" in url:
+            return self.threads(method, url, **kw)
         # --- Mastodon ---
         if url.endswith("/api/v2/instance"):
             host = url.split("/")[2]
@@ -132,6 +141,55 @@ class FakeSites:
         raise AssertionError(f"unexpected Tumblr call {method} {url}")
 
 
+    def imgbb(self, method, url, **kw):
+        assert method == "POST" and url == "https://api.imgbb.com/1/upload"
+        if kw["params"].get("key") != "imgbbkey":
+            return FakeResp(400, {"status_code": 400, "error": {"message": "Invalid API v1 key.", "code": 100}})
+        self.imgbb_uploads.append((kw["params"], kw["data"]))
+        n = len(self.imgbb_uploads)
+        return FakeResp(200, {"data": {"id": f"img{n}", "url": f"https://i.ibb.co/x/meme{n}.jpg",
+                                       "delete_url": f"https://ibb.co/img{n}/del"}, "success": True, "status": 200})
+
+    def threads(self, method, url, **kw):
+        fields = dict(kw.get("params") or kw.get("data") or {})
+        token = fields.pop("access_token", None)
+        path = url.split("graph.threads.com", 1)[1]
+        if path == "/refresh_access_token":
+            self.threads_refreshes += 1
+            return FakeResp(200, {"access_token": f"{token}-renewed", "token_type": "bearer", "expires_in": 5183944})
+        if path == "/access_token":
+            if fields.get("client_secret") != "appsecret":
+                return FakeResp(400, {"error": {"message": "Error validating client secret.", "code": 101}})
+            return FakeResp(200, {"access_token": "longtoken", "token_type": "bearer", "expires_in": 5183944})
+        assert path.startswith("/v1.0/"), path
+        if token not in ("threadtok", "longtoken", "threadtok-renewed"):
+            return FakeResp(400, {"error": {"message": "Error validating access token", "code": 190}})
+        path = path[len("/v1.0"):]
+        if path == "/me":
+            return FakeResp(200, {"id": "1789", "username": "jokester"})
+        if method == "POST" and path.endswith("/threads"):
+            cid = f"c{self.counter}"
+            self.threads_containers[cid] = {"fields": fields, "status": "IN_PROGRESS"}
+            return FakeResp(200, {"id": cid})
+        if method == "POST" and path.endswith("/threads_publish"):
+            c = self.threads_containers[fields["creation_id"]]
+            assert c["status"] == "FINISHED"
+            c["status"] = "PUBLISHED"
+            mid = f"m{self.counter}"
+            self.threads_posts[mid] = c["fields"]
+            return FakeResp(200, {"id": mid})
+        obj = path.lstrip("/")
+        if obj in self.threads_containers:
+            c = self.threads_containers[obj]
+            if c["status"] == "IN_PROGRESS":
+                c["status"] = self.threads_status_sequence.pop(0) if self.threads_status_sequence else "FINISHED"
+            return FakeResp(200, {"id": obj, "status": c["status"],
+                                  **({"error_message": "Image download failed"} if c["status"] == "ERROR" else {})})
+        if obj in self.threads_posts:
+            return FakeResp(200, {"id": obj, "permalink": f"https://www.threads.com/@jokester/post/{obj}"})
+        return FakeResp(400, {"error": {"message": "Unsupported get request", "code": 100}})
+
+
 @pytest.fixture
 def sites(monkeypatch):
     fake = FakeSites()
@@ -157,6 +215,15 @@ def tumblr_ready():
     settings.set("tumblr_blog", "jokester")
     settings.set("tumblr_blogs", json.dumps([{"name": "jokester", "title": "Daily Jokes", "primary": True},
                                              {"name": "puns-only", "title": "Puns", "primary": False}]))
+
+
+@pytest.fixture
+def threads_ready():
+    from app.platforms.threads import Threads
+    Threads().new_token("threadtok")
+    settings.set("threads_user", "jokester")
+    settings.set("threads_user_id", "1789")
+    settings.set("imgbb_key", "imgbbkey")
 
 
 @pytest.fixture

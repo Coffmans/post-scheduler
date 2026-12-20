@@ -7,7 +7,7 @@ import time
 from datetime import timedelta
 
 from . import db, settings
-from .platforms import Delivery, PublishError, get
+from .platforms import Delivery, PublishError, Threads, get
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ def _due(sql_where: str, args=()) -> list[tuple[dict, dict]]:
 def recover_interrupted() -> None:
     """Handle deliveries left half-done when the app was closed mid-send."""
     for d, _ in _due("d.status = 'sending'"):
-        if d["platform"] == "bluesky" and d["remote_id"]:
+        if d["platform"] in ("bluesky", "threads") and d["remote_id"]:
             # Safe to retry: the retry checks whether the post already exists.
             db.execute("UPDATE deliveries SET status = 'pending' WHERE id = ?", (d["id"],))
         else:
@@ -191,11 +191,16 @@ def _record_failure(delivery_id: int, error: str, retryable: bool, attempts: int
         log.error("Giving up: %s", error)
 
 
+def keep_logins_fresh(now) -> None:
+    """Renew logins that expire unless renewed (Threads' 60-day token)."""
+    Threads().keep_fresh(now)
+
+
 def tick(now=None) -> None:
     global last_tick
     now = now or db.utcnow()
     with lock:
-        for step in (hand_off_remote, confirm_remote, send_due):
+        for step in (keep_logins_fresh, hand_off_remote, confirm_remote, send_due):
             try:
                 step(now)
             except Exception:

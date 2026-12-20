@@ -10,9 +10,10 @@ from datetime import datetime, timedelta, timezone
 from flask import (Blueprint, abort, flash, jsonify, redirect, render_template, request,
                    send_file, send_from_directory, session, url_for)
 
-from . import backup, db, images, scheduler, settings
+from . import backup, db, imagehost, images, scheduler, settings
 from . import platforms as sites
 from .platforms import PublishError, all_platforms, get, known
+from .platforms.threads import Threads
 from .platforms.tumblr import Tumblr
 
 bp = Blueprint("web", __name__)
@@ -250,6 +251,8 @@ def save_post(existing: dict | None):
         remove_image_if_unused(old_image)
 
     missing = [get(k).label for k in chosen if not get(k).is_configured()]
+    if image_file and "threads" in chosen and not imagehost.is_configured():
+        missing.append("ImgBB (needed for images on Threads)")
     if missing:
         flash(f"Saved, but {' and '.join(missing)} {'isn' if len(missing) == 1 else 'aren'}'t set up yet. Add your login in Settings before the post time.", "warn")
     elif now_mode:
@@ -428,6 +431,7 @@ def upload(name: str):
 
 TEXT_SETTINGS = ["bluesky_handle", "bluesky_service", "late_policy", "late_minutes", "port"]
 TUMBLR_SECRETS = ("tumblr_consumer_secret",)
+THREADS_SECRETS = ("threads_app_secret", "imgbb_key")
 MASTODON_TEXT = ["instance", "name"]
 
 
@@ -469,11 +473,15 @@ def _save_settings(f) -> bool:
             if a.base:
                 a.fetch_char_limit()
 
-    for key in ["bluesky_app_password", *TUMBLR_SECRETS] + [f"{a.key}_token" for a in accounts if a not in removing]:
+    for key in ["bluesky_app_password", *TUMBLR_SECRETS, *THREADS_SECRETS] + [f"{a.key}_token" for a in accounts if a not in removing]:
         if f.get(key, "").strip():
             settings.set(key, f[key].strip())
         if f.get(f"clear_{key}"):
             settings.set(key, "")
+    if f.get("threads_token", "").strip():
+        Threads().new_token(f["threads_token"].strip())
+    elif f.get("clear_threads_token"):
+        Threads().new_token("")
 
     if removing:
         for a in removing:
@@ -531,13 +539,18 @@ def settings_page():
     accounts = [{"key": a.key, "label": a.label, "instance": a.setting("instance"), "name": a.setting("name"),
                  "char_limit": a.char_limit, "has_token": bool(a.setting("token")), "first": i == 0}
                 for i, a in enumerate(sites.mastodon_accounts())]
-    has_secret = {k: bool(settings.get(k)) for k in ("bluesky_app_password", *TUMBLR_SECRETS)}
+    has_secret = {k: bool(settings.get(k)) for k in ("bluesky_app_password", *TUMBLR_SECRETS, *THREADS_SECRETS)}
     t = Tumblr()
     tumblr = {"consumer_key": settings.get("tumblr_consumer_key"), "connected": t.is_connected(),
               "user": settings.get("tumblr_user"), "blog": t.blog, "blogs": t.blogs(),
               "callback": url_for("web.tumblr_callback", _external=True)}
+    th = Threads()
+    expires = th.expires()
+    threads = {"has_token": th.is_configured(), "user": th.username,
+               "expires": fmt_when(expires) if expires else "",
+               "expiring": bool(expires) and db.parse(expires) - db.utcnow() < timedelta(days=7)}
     return render_template("settings.html", values=values, has_secret=has_secret, accounts=accounts,
-                           tumblr=tumblr, storage=settings.secret_storage_name())
+                           tumblr=tumblr, threads=threads, storage=settings.secret_storage_name())
 
 
 @bp.post("/settings/test/<key>")
@@ -557,7 +570,11 @@ def test_platform(key: str):
         try:
             who = p.test()
             limit = f" Posts can be up to {p.char_limit:,} characters." if p.kind == "mastodon" else ""
+            if isinstance(p, Threads) and p.expires():
+                limit = f" The login is good until {fmt_when(p.expires())}, and the app renews it every week."
             flash(f"Saved. {p.label}: connected as {who}.{limit}", "ok")
+            if isinstance(p, Threads) and not imagehost.is_configured():
+                flash("Threads: add an ImgBB API key too if you want to post images there.", "warn")
         except PublishError as e:
             flash(str(e), "error")
     return redirect(url_for("web.settings_page") + anchor)

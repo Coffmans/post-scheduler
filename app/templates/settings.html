@@ -92,10 +92,58 @@
     {% endif %}
   </section>
 
+  <section class="card" id="threads">
+    <h2>Threads</h2>
+    {% if not threads.has_token %}
+    <p class="help">Threads needs a free Meta developer app of your own, made once (about 10 minutes; the
+      README has the steps with more detail). At
+      <a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">developers.facebook.com/apps</a>,
+      create an app with the <b>Access the Threads API</b> use case. In that use case, add the
+      <code>threads_content_publish</code> permission. Under <b>App roles → Roles</b>, add your Threads account as a
+      <b>Threads Tester</b>, then accept the invite in Threads (<b>Settings → Account → Website permissions → Invites</b>).
+      Finally, in the use case's settings, use the <b>User Token Generator</b> to make an access token for your
+      account and paste it below.</p>
+    {% endif %}
+    <label>Access token
+      <input type="password" name="threads_token" autocomplete="off"
+             placeholder="{{ 'Saved. Leave blank to keep it' if threads.has_token else 'Paste your access token' }}">
+    </label>
+    {% if threads.has_token %}
+      <label class="check"><input type="checkbox" name="clear_threads_token" value="1"> Remove saved token</label>
+      <p class="help">
+        {% if threads.user %}Connected as <b>@{{ threads.user }}</b>.{% endif %}
+        {% if threads.expires %}The login is good until {{ threads.expires }}. The app renews it every week while it runs.{% endif %}
+      </p>
+      {% if threads.expiring %}<p class="flash warn">The Threads login runs out soon and couldn't be renewed. Paste a new access token.</p>{% endif %}
+    {% endif %}
+    <details><summary>Advanced</summary>
+      <label>Threads app secret <span class="muted">(optional)</span>
+        <input type="password" name="threads_app_secret" autocomplete="off"
+               placeholder="{{ 'Saved. Leave blank to keep it' if has_secret.threads_app_secret else 'Only if your token lasts just an hour' }}">
+      </label>
+      {% if has_secret.threads_app_secret %}<label class="check"><input type="checkbox" name="clear_threads_app_secret" value="1"> Remove saved app secret</label>{% endif %}
+      <p class="help">Tokens from the User Token Generator already last 60 days. If yours came from somewhere else
+        and lasts only an hour, paste the app's <b>Threads app secret</b> (in the use case's settings) and click
+        Test connection: the app swaps the token for a 60-day one.</p>
+    </details>
+
+    <h3>Images on Threads (ImgBB)</h3>
+    <p class="help">Threads only takes images that are already on the web, so the app puts each image on
+      ImgBB for an hour, Threads copies it, and ImgBB then deletes it by itself. It needs a free key: sign up at
+      <a href="https://api.imgbb.com" target="_blank" rel="noopener">api.imgbb.com</a> and click <b>Get API key</b>.
+      Text-only posts to Threads work without it.</p>
+    <label>ImgBB API key
+      <input type="password" name="imgbb_key" autocomplete="off"
+             placeholder="{{ 'Saved. Leave blank to keep it' if has_secret.imgbb_key else 'Paste your ImgBB API key' }}">
+    </label>
+    {% if has_secret.imgbb_key %}<label class="check"><input type="checkbox" name="clear_imgbb_key" value="1"> Remove saved key</label>{% endif %}
+    <button class="btn" formaction="{{ url_for('web.test_platform', key='threads') }}">Test connection</button>
+  </section>
+
   <section class="card">
     <h2>If the PC was off or asleep</h2>
     <p class="help">Mastodon (Fosstodon, me.dm and so on) and Tumblr posts scheduled at least 6 minutes ahead are
-      held by the site itself and go out on time even when this PC is off. Bluesky posts need this PC to be on.</p>
+      held by the site itself and go out on time even when this PC is off. Bluesky and Threads posts need this PC to be on.</p>
     <label class="check"><input type="radio" name="late_policy" value="send" {{ 'checked' if values.late_policy != 'skip' }}>
       Send missed posts as soon as the PC is back on</label>
     <label class="check"><input type="radio" name="late_policy" value="skip" {{ 'checked' if values.late_policy == 'skip' }}>
@@ -120,7 +168,7 @@
 <section class="card">
   <h2>Back up</h2>
   <p class="help">Saves your posts, images and settings in one file. Keep it somewhere safe, such as a USB stick
-    or OneDrive. To include your Bluesky app password, Mastodon tokens and Tumblr keys, choose a passphrase: they are
+    or OneDrive. To include your Bluesky app password, Mastodon tokens, Tumblr keys and Threads and ImgBB keys, choose a passphrase: they are
     then locked with it, and you'll need it to restore them. Leave the boxes empty to back up without them.</p>
   <form method="post" action="{{ url_for('web.make_backup') }}" class="form">
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
