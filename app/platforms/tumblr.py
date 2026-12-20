@@ -201,7 +201,17 @@ class Tumblr(Platform):
         """Step 1: ask Tumblr for temporary keys. Returns (page to send the user to, token, secret)."""
         ck, cs = self._app()
         auth = oauth_header("POST", REQUEST_TOKEN_URL, ck, cs, extra={"oauth_callback": callback_url})
-        r = self._send("POST", REQUEST_TOKEN_URL, auth, ok=(200,))
+        r = self._send("POST", REQUEST_TOKEN_URL, auth, ok=(200, 400))
+        if r.status_code == 400 and "callback" in (r.text or "").lower():
+            # Tumblr may refuse a callback address sent with the request (for example one on
+            # localhost). Without one, it uses the Default callback URL set on the app.
+            auth = oauth_header("POST", REQUEST_TOKEN_URL, ck, cs)
+            r = self._send("POST", REQUEST_TOKEN_URL, auth, ok=(200, 400))
+            if r.status_code == 400 and "callback" in (r.text or "").lower():
+                raise PublishError(f"{self.label}: Tumblr refused the callback address. Set the app's "
+                                   f"Default callback URL to {callback_url}", False)
+        if r.status_code != 200:
+            raise self._error(r)
         d = dict(parse_qsl(r.text))
         if "oauth_token" not in d:
             raise PublishError(f"{self.label}: Tumblr didn't accept the app's keys", False)

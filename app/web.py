@@ -575,7 +575,8 @@ def tumblr_connect():
     try:
         page, token, secret = t.start_connect(url_for("web.tumblr_callback", _external=True))
     except PublishError as e:
-        flash(f"{e}. Check the OAuth consumer key and secret.", "error")
+        hint = "" if "callback" in str(e) else " Check the OAuth consumer key and secret."
+        flash(f"{e}.{hint}", "error")
         return redirect(url_for("web.settings_page") + "#tumblr")
     session["tumblr_oauth"] = {"token": token, "secret": secret}
     return redirect(page)

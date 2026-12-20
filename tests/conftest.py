@@ -37,6 +37,7 @@ class FakeSites:
         self.counter = 100
         self.limits = {"fosstodon.org": 500, "me.dm": 1000}   # max characters per Mastodon server
         self.tumblr_posts = {}      # id -> {"blog", "body", "image"}
+        self.tumblr_refuse_callback = False
 
     def request(self, method, url, **kw):
         self.calls.append((method, url, kw))
@@ -97,6 +98,8 @@ class FakeSites:
     def tumblr(self, method, url, **kw):
         assert kw["headers"]["Authorization"].startswith("OAuth ") and kw["headers"]["User-Agent"]
         if url == "https://www.tumblr.com/oauth/request_token":
+            if self.tumblr_refuse_callback and "oauth_callback" in kw["headers"]["Authorization"]:
+                return FakeResp(400, text="Disallowed oauth_callback specified.")
             return FakeResp(200, text="oauth_token=temp&oauth_token_secret=tempsecret&oauth_callback_confirmed=true")
         if url == "https://www.tumblr.com/oauth/access_token":
             return FakeResp(200, text="oauth_token=usertok&oauth_token_secret=usersecret")
