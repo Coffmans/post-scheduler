@@ -37,6 +37,9 @@ Tumblr needs a free "app" of your own, registered once. There's no review or wai
    - **Default callback URL:** `http://localhost:8080/settings/tumblr/callback`
      (if you changed the port in Settings, use that number instead of 8080; the Settings page shows
      the exact address to use).
+   - **OAuth2 redirect URLs:** if the form asks for one, enter the same address. The app signs in
+     with Tumblr's older OAuth 1.0a keys, which don't expire, so this box isn't used, but Tumblr
+     may not let you save the form without it.
    - Leave the other boxes as they are, tick the reCAPTCHA and click **Register**.
 3. Copy the **OAuth Consumer Key** and the **Secret Key** shown for the new app into
    Settings → **Tumblr**, then click **Connect Tumblr**.

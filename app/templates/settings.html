@@ -61,7 +61,7 @@
     <p class="help">Once only: open <a href="https://www.tumblr.com/oauth/apps" target="_blank" rel="noopener">tumblr.com/oauth/apps</a>
       and click <b>Register application</b>. Name it "Post Scheduler", and fill in the required boxes
       (any website and email of yours will do). For <b>Default callback URL</b> enter
-      <code>{{ tumblr.callback }}</code>. Register it, then copy the
+      <code>{{ tumblr.callback }}</code>, and the same address under <b>OAuth2 redirect URLs</b> if it asks. Register it, then copy the
       <b>OAuth Consumer Key</b> and <b>Secret Key</b> into the boxes below and click <b>Connect Tumblr</b>.</p>
     {% endif %}
     <label>OAuth consumer key <input name="tumblr_consumer_key" value="{{ tumblr.consumer_key }}" autocomplete="off"></label>
