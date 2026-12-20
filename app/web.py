@@ -13,6 +13,7 @@ from flask import (Blueprint, abort, flash, jsonify, redirect, render_template, 
 from . import backup, db, images, scheduler, settings
 from . import platforms as sites
 from .platforms import PublishError, all_platforms, get, known
+from .platforms.tumblr import Tumblr
 
 bp = Blueprint("web", __name__)
 
@@ -426,6 +427,7 @@ def upload(name: str):
 # ---- settings ---------------------------------------------------------------
 
 TEXT_SETTINGS = ["bluesky_handle", "bluesky_service", "late_policy", "late_minutes", "port"]
+TUMBLR_SECRETS = ("tumblr_consumer_secret",)
 MASTODON_TEXT = ["instance", "name"]
 
 
@@ -451,6 +453,7 @@ def _save_settings(f) -> bool:
     for key in TEXT_SETTINGS:
         settings.set(key, f.get(key, "").strip())
     settings.set("allow_lan", "1" if f.get("allow_lan") else "0")
+    _save_tumblr(f)
 
     for a in accounts:
         if a in removing:
@@ -466,7 +469,7 @@ def _save_settings(f) -> bool:
             if a.base:
                 a.fetch_char_limit()
 
-    for key in ["bluesky_app_password"] + [f"{a.key}_token" for a in accounts if a not in removing]:
+    for key in ["bluesky_app_password", *TUMBLR_SECRETS] + [f"{a.key}_token" for a in accounts if a not in removing]:
         if f.get(key, "").strip():
             settings.set(key, f[key].strip())
         if f.get(f"clear_{key}"):
@@ -482,6 +485,23 @@ def _save_settings(f) -> bool:
     if restart:
         flash("Restart the app (or the PC) for the port or network change to take effect.", "warn")
     return True
+
+
+def _save_tumblr(f) -> None:
+    t = Tumblr()
+    if "tumblr_consumer_key" in f:
+        new_key = f["tumblr_consumer_key"].strip()
+        old_key = settings.get("tumblr_consumer_key")
+        if old_key and new_key != old_key and t.is_connected():
+            # The login keys belong to the old app, so they won't work with the new one.
+            t.disconnect()
+            flash("The Tumblr app key changed, so Tumblr was disconnected. Click Connect Tumblr again.", "warn")
+        settings.set("tumblr_consumer_key", new_key)
+    if f.get("tumblr_blog") and f["tumblr_blog"] in [b["name"] for b in t.blogs()]:
+        settings.set("tumblr_blog", f["tumblr_blog"])
+    if f.get("tumblr_disconnect"):
+        t.disconnect()
+        flash("Disconnected Tumblr. Scheduled posts that Tumblr is holding will still go out there.", "ok")
 
 
 def _add_mastodon_account() -> str:
@@ -511,9 +531,13 @@ def settings_page():
     accounts = [{"key": a.key, "label": a.label, "instance": a.setting("instance"), "name": a.setting("name"),
                  "char_limit": a.char_limit, "has_token": bool(a.setting("token")), "first": i == 0}
                 for i, a in enumerate(sites.mastodon_accounts())]
-    has_secret = {"bluesky_app_password": bool(settings.get("bluesky_app_password"))}
+    has_secret = {k: bool(settings.get(k)) for k in ("bluesky_app_password", *TUMBLR_SECRETS)}
+    t = Tumblr()
+    tumblr = {"consumer_key": settings.get("tumblr_consumer_key"), "connected": t.is_connected(),
+              "user": settings.get("tumblr_user"), "blog": t.blog, "blogs": t.blogs(),
+              "callback": url_for("web.tumblr_callback", _external=True)}
     return render_template("settings.html", values=values, has_secret=has_secret, accounts=accounts,
-                           storage=settings.secret_storage_name())
+                           tumblr=tumblr, storage=settings.secret_storage_name())
 
 
 @bp.post("/settings/test/<key>")
@@ -525,7 +549,9 @@ def test_platform(key: str):
         return redirect(url_for("web.settings_page"))
     p = get(key)
     anchor = f"#{key}"
-    if not p.is_configured():
+    if isinstance(p, Tumblr) and not p.is_connected():
+        flash("Tumblr: fill in the app's keys and click Connect Tumblr first.", "error")
+    elif not isinstance(p, Tumblr) and not p.is_configured():
         flash(f"{p.label}: fill in the login details first.", "error")
     else:
         try:
@@ -535,6 +561,48 @@ def test_platform(key: str):
         except PublishError as e:
             flash(str(e), "error")
     return redirect(url_for("web.settings_page") + anchor)
+
+
+@bp.post("/settings/tumblr/connect")
+def tumblr_connect():
+    """Save the form, then send the user to Tumblr to allow the app to post."""
+    if not _save_settings(request.form):
+        return redirect(url_for("web.settings_page"))
+    t = Tumblr()
+    if not t.has_app_keys():
+        flash("Tumblr: paste the app's OAuth consumer key and secret first.", "error")
+        return redirect(url_for("web.settings_page") + "#tumblr")
+    try:
+        page, token, secret = t.start_connect(url_for("web.tumblr_callback", _external=True))
+    except PublishError as e:
+        flash(f"{e}. Check the OAuth consumer key and secret.", "error")
+        return redirect(url_for("web.settings_page") + "#tumblr")
+    session["tumblr_oauth"] = {"token": token, "secret": secret}
+    return redirect(page)
+
+
+@bp.route("/settings/tumblr/callback")
+def tumblr_callback():
+    """Tumblr sends the user back here after they allow (or refuse) the app."""
+    pending = session.pop("tumblr_oauth", None)
+    token, verifier = request.args.get("oauth_token"), request.args.get("oauth_verifier")
+    back = redirect(url_for("web.settings_page") + "#tumblr")
+    if not verifier:
+        flash("Tumblr wasn't connected (permission wasn't given). Click Connect Tumblr to try again.", "error")
+        return back
+    if not pending or pending.get("token") != token:
+        flash("That Tumblr sign-in had expired. Click Connect Tumblr to try again.", "error")
+        return back
+    t = Tumblr()
+    try:
+        t.finish_connect(pending["token"], pending["secret"], verifier)
+        who = t.test()
+    except PublishError as e:
+        flash(str(e), "error")
+        return back
+    more = " You can pick another of your blogs under Tumblr." if len(t.blogs()) > 1 else ""
+    flash(f"Connected to Tumblr as {who}.{more}", "ok")
+    return back
 
 
 # ---- backup and restore -----------------------------------------------------

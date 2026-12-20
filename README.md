@@ -1,7 +1,7 @@
 # Post Scheduler
 
 Schedule posts (text, images or both) for Mastodon (Fosstodon, me.dm or any other server, one or
-several accounts) and Bluesky from a page in your browser.
+several accounts), Bluesky and Tumblr from a page in your browser.
 It runs quietly on your Windows PC and publishes each post at the time you picked.
 
 ## Install (once, about 15 minutes)
@@ -23,7 +23,35 @@ It runs quietly on your Windows PC and publishes each post at the time you picke
      checkbox in the post editor, so one post can go to Fosstodon and me.dm at the same time.
    - **Bluesky:** Settings → Privacy and security → App passwords → Add. Use that app password,
      not your main password.
+   - **Tumblr:** see [Setting up Tumblr](#setting-up-tumblr) below (about 5 minutes).
 5. Bookmark **<http://localhost:8080>**.
+
+## Setting up Tumblr
+
+Tumblr needs a free "app" of your own, registered once. There's no review or waiting.
+
+1. Sign in to Tumblr, open <https://www.tumblr.com/oauth/apps> and click **Register application**.
+2. Fill in the form:
+   - **Application name:** Post Scheduler
+   - **Application website** and **Administrative contact email:** any website and email of yours.
+   - **Default callback URL:** `http://localhost:8080/settings/tumblr/callback`
+     (if you changed the port in Settings, use that number instead of 8080; the Settings page shows
+     the exact address to use).
+   - Leave the other boxes as they are, tick the reCAPTCHA and click **Register**.
+3. Copy the **OAuth Consumer Key** and the **Secret Key** shown for the new app into
+   Settings → **Tumblr**, then click **Connect Tumblr**.
+4. Tumblr's own page opens. Click **Allow**. You come back to Settings, connected.
+5. If you have more than one blog, pick the one to post to under **Post to this blog** and click
+   **Save settings**.
+
+The keys are saved in Windows Credential Manager and don't expire, so this is a one-time step.
+
+What a Tumblr post looks like:
+
+- Each line of your text becomes a paragraph, and web addresses become links.
+- `#hashtags` in the text are also added as the post's Tumblr tags, so people can find it by tag.
+- An image goes at the top of the post, with your image description as its alt text.
+- Each paragraph can be up to 4,096 characters. Tumblr allows about 250 posts a day.
 
 ## Day to day
 
@@ -36,8 +64,8 @@ It runs quietly on your Windows PC and publishes each post at the time you picke
 - The calendar is the first page you see at <http://localhost:8080>.
 - **New post** → pick the date and time → write the text and/or attach an image → **Schedule post**.
 - The counters under the text box show how close you are to each site's limit
-  (Bluesky 300; each Mastodon server's own limit, which the app reads from the server when you
-  change its address or click **Test connection**).
+  (Bluesky 300; Tumblr 4,096 per paragraph; each Mastodon server's own limit, which the app reads
+  from the server when you change its address or click **Test connection**).
 - Add an **image description** so people using screen readers get the joke too.
 - On the main page you can **Edit**, **Post now**, **Copy** (to reuse an old post) or **Delete**.
 - Each post shows its status on each site. "sent ↗" links to the published post.
@@ -50,8 +78,10 @@ It runs quietly on your Windows PC and publishes each post at the time you picke
   - Settings → System → Power: set **Sleep** to **Never** (at least when plugged in).
   - Settings → Windows Update → Advanced options → **Active hours**: cover your posting times so
     updates don't restart the PC then.
-- **Mastodon posts (Fosstodon, me.dm...) scheduled at least 6 minutes ahead are handed to the
-  server itself**, so they go out on time even if your PC is off.
+- **Mastodon (Fosstodon, me.dm...) and Tumblr posts scheduled at least 6 minutes ahead are handed
+  to the site itself**, so they go out on time even if your PC is off. On Tumblr they appear in
+  your blog's queue as scheduled posts until then. If you edit, move or delete the post in this
+  app, the app updates Tumblr's copy for you.
 - **Missed posts:** if the PC was off, missed posts go out as soon as it's back on (marked "sent late").
   You can switch this to "skip" in Settings.
 - **Temporary problems** (site down, no internet) are retried automatically after 1, 5 and 15 minutes.
@@ -78,7 +108,7 @@ then run `setup.bat` again.
 **Settings → Backup and restore.**
 
 - **Download backup** saves your posts, images and settings in one `.zip` file.
-  To include your Bluesky app password and Mastodon tokens, enter a passphrase. They're encrypted
+  To include your Bluesky app password, Mastodon tokens and Tumblr keys, enter a passphrase. They're encrypted
   with it, so the file is safe to keep on a USB stick or in OneDrive. Without a passphrase, the
   backup has no passwords in it.
 - **Restore backup** replaces everything on this PC with the backup's contents. A copy of what was
@@ -103,6 +133,11 @@ old PC already sent them. Use **Send now** on any that didn't go out.
 - **Bluesky "login was rejected":** create a new app password and enter it in Settings.
 - **Fosstodon or me.dm "login was rejected":** check that account's access token and the four scopes
   listed above.
+- **Tumblr "login was rejected":** click **Connect again** under Tumblr in Settings. If that fails,
+  check the consumer key and secret key at <https://www.tumblr.com/oauth/apps>.
+- **Tumblr says the callback URL is wrong, or Connect Tumblr ends on an error page:** make sure
+  the app's **Default callback URL** at <https://www.tumblr.com/oauth/apps> is exactly the address
+  shown under Tumblr in Settings, and that you opened Settings at `http://localhost:8080`.
 - **Removing a Mastodon account:** tick **Remove this account when I save** under it. If it still has
   scheduled posts, untick it in those posts first.
 
