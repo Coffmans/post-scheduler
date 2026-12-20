@@ -13,8 +13,19 @@
     <label>Time <input type="time" name="time" value="{{ form.time }}" required></label>
   </div>
 
-  <label for="text">Post</label>
-  <textarea id="text" name="text" rows="6" placeholder="Today's joke…">{{ form.text }}</textarea>
+  <div class="post-label">
+    <label for="text">Post</label>
+    <button type="button" class="btn small" id="emoji-button" aria-haspopup="true" aria-expanded="false"
+            aria-controls="emoji-panel" title="Add an emoji">😀 Emoji</button>
+  </div>
+  <div class="emoji-wrap">
+    <textarea id="text" name="text" rows="6" placeholder="Today's joke…">{{ form.text }}</textarea>
+    <div id="emoji-panel" class="emoji-panel" role="dialog" aria-label="Pick an emoji" hidden>
+      <input type="search" placeholder="Search emoji (e.g. laugh, heart, party)" aria-label="Search emoji">
+      <div class="emoji-grid"></div>
+      <p class="muted emoji-tip">Shift+click to add several.</p>
+    </div>
+  </div>
 
   <div class="counters">
     {% for p in platforms %}
@@ -53,3 +64,4 @@
   </div>
 </form>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='emoji.js') }}"></script>{% endblock %}
