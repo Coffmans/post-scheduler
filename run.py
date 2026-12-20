@@ -1,12 +1,31 @@
 """Start the Post Scheduler: the web page plus the background scheduler."""
 import logging
 import os
+import socket
 import sys
 from logging.handlers import RotatingFileHandler
 
 from waitress import create_server
 
 from app import create_app, db, scheduler, settings
+
+
+def listen(host: str, port: int) -> socket.socket:
+    """Take the port for this copy of the app alone.
+
+    On Windows, the web server's default lets a second program share a port that's
+    in use, so an old copy left running could answer some requests and send posts
+    too. SO_EXCLUSIVEADDRUSE makes a second copy fail here instead."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    try:
+        sock.bind((host, port))
+        sock.listen(1024)
+    except OSError:
+        sock.close()
+        raise
+    return sock
 
 
 def main() -> int:
@@ -24,7 +43,7 @@ def main() -> int:
     try:
         # Bind the port before starting the scheduler, so a second copy of the
         # app exits here instead of running a second scheduler.
-        server = create_server(app, host=host, port=port, threads=4)
+        server = create_server(app, sockets=[listen(host, port)], threads=4)
     except OSError as e:
         log.error("Port %s is in use (is Post Scheduler already running?): %s", port, e)
         return 1
