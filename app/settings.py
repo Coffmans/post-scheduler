@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 
 from . import db
 
@@ -21,6 +22,29 @@ DEFAULTS = {
 }
 SECRETS = {"mastodon_token", "bluesky_app_password"}
 KEYRING_SERVICE = "PostScheduler"
+
+# The first Mastodon account uses the "mastodon_..." keys. Each extra account
+# gets a number and uses "mastodon2_...", "mastodon3_..." and so on.
+EXTRA_MASTODON = "mastodon_accounts"   # e.g. "2,3"
+_EXTRA_TOKEN = re.compile(r"mastodon\d+_token")
+
+
+def is_secret(key: str) -> bool:
+    return key in SECRETS or bool(_EXTRA_TOKEN.fullmatch(key))
+
+
+def mastodon_extra_ids() -> list[int]:
+    raw = get(EXTRA_MASTODON)
+    return [int(x) for x in raw.split(",") if x.strip().isdigit() and int(x) >= 2]
+
+
+def set_mastodon_extra_ids(ids: list[int]) -> None:
+    set(EXTRA_MASTODON, ",".join(str(i) for i in ids))
+
+
+def secret_keys() -> list[str]:
+    """Every password or token the app currently uses."""
+    return sorted(SECRETS | {f"mastodon{n}_token" for n in mastodon_extra_ids()})
 
 
 def _keyring():
@@ -57,7 +81,7 @@ def _db_set(key: str, value: str | None) -> None:
 
 
 def get(key: str) -> str:
-    if key in SECRETS:
+    if is_secret(key):
         kr = _keyring()
         if kr:
             try:
@@ -71,7 +95,7 @@ def get(key: str) -> str:
 
 
 def set(key: str, value: str) -> None:  # noqa: A001 - module-level API
-    if key in SECRETS:
+    if is_secret(key):
         kr = _keyring()
         if kr:
             try:

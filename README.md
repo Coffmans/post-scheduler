@@ -1,6 +1,7 @@
 # Post Scheduler
 
-Schedule posts (text, images or both) for Fosstodon and Bluesky from a page in your browser.
+Schedule posts (text, images or both) for Mastodon (Fosstodon, me.dm or any other server, one or
+several accounts) and Bluesky from a page in your browser.
 It runs quietly on your Windows PC and publishes each post at the time you picked.
 
 ## Install (once, about 15 minutes)
@@ -14,8 +15,12 @@ It runs quietly on your Windows PC and publishes each post at the time you picke
    If Windows says "access denied" while creating the startup task, right-click `setup.bat` and
    choose **Run as administrator**.
 4. **Add your logins in Settings**, and click **Test connection** for each site:
-   - **Fosstodon:** Preferences → Development → New application. Tick only
+   - **Fosstodon (or any Mastodon server):** Preferences → Development → New application. Tick only
      `read:accounts`, `read:statuses`, `write:media` and `write:statuses`. Copy "Your access token".
+   - **More Mastodon accounts, such as me.dm:** click **Add another Mastodon account**, enter the
+     server address (`https://me.dm`), and create an access token on that server the same way
+     (on me.dm: Preferences → Development → New application). Each account gets its own
+     checkbox in the post editor, so one post can go to Fosstodon and me.dm at the same time.
    - **Bluesky:** Settings → Privacy and security → App passwords → Add. Use that app password,
      not your main password.
 5. Bookmark **<http://localhost:8080>**.
@@ -31,7 +36,8 @@ It runs quietly on your Windows PC and publishes each post at the time you picke
 - The calendar is the first page you see at <http://localhost:8080>.
 - **New post** → pick the date and time → write the text and/or attach an image → **Schedule post**.
 - The counters under the text box show how close you are to each site's limit
-  (Bluesky 300, Fosstodon 500).
+  (Bluesky 300; each Mastodon server's own limit, which the app reads from the server when you
+  change its address or click **Test connection**).
 - Add an **image description** so people using screen readers get the joke too.
 - On the main page you can **Edit**, **Post now**, **Copy** (to reuse an old post) or **Delete**.
 - Each post shows its status on each site. "sent ↗" links to the published post.
@@ -44,8 +50,8 @@ It runs quietly on your Windows PC and publishes each post at the time you picke
   - Settings → System → Power: set **Sleep** to **Never** (at least when plugged in).
   - Settings → Windows Update → Advanced options → **Active hours**: cover your posting times so
     updates don't restart the PC then.
-- **Fosstodon posts scheduled at least 6 minutes ahead are handed to Fosstodon itself**, so they go
-  out on time even if your PC is off.
+- **Mastodon posts (Fosstodon, me.dm...) scheduled at least 6 minutes ahead are handed to the
+  server itself**, so they go out on time even if your PC is off.
 - **Missed posts:** if the PC was off, missed posts go out as soon as it's back on (marked "sent late").
   You can switch this to "skip" in Settings.
 - **Temporary problems** (site down, no internet) are retried automatically after 1, 5 and 15 minutes.
@@ -72,7 +78,7 @@ then run `setup.bat` again.
 **Settings → Backup and restore.**
 
 - **Download backup** saves your posts, images and settings in one `.zip` file.
-  To include your Bluesky app password and Fosstodon token, enter a passphrase. They're encrypted
+  To include your Bluesky app password and Mastodon tokens, enter a passphrase. They're encrypted
   with it, so the file is safe to keep on a USB stick or in OneDrive. Without a passphrase, the
   backup has no passwords in it.
 - **Restore backup** replaces everything on this PC with the backup's contents. A copy of what was
@@ -95,12 +101,17 @@ old PC already sent them. Use **Send now** on any that didn't go out.
 - **"Port 8080 is in use":** another program is using that port. Change the port in Settings,
   then restart the PC.
 - **Bluesky "login was rejected":** create a new app password and enter it in Settings.
-- **Fosstodon "login was rejected":** check the access token and the four scopes listed above.
+- **Fosstodon or me.dm "login was rejected":** check that account's access token and the four scopes
+  listed above.
+- **Removing a Mastodon account:** tick **Remove this account when I save** under it. If it still has
+  scheduled posts, untick it in those posts first.
 
 ## For later: adding X or Threads
 
 Each site is one file in `app/platforms/`. A new site is a new class with `publish()`
-(and optionally `schedule_remote()`), registered in `app/platforms/__init__.py`.
+(and optionally `schedule_remote()`), listed in `all_platforms()` in `app/platforms/__init__.py`.
+Mastodon accounts are numbered: the first uses the `mastodon_...` settings, extra ones use
+`mastodon2_...`, `mastodon3_...` and so on.
 The pages and scheduler pick it up automatically.
 
 ## Credits

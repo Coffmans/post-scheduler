@@ -70,8 +70,9 @@ def create_backup(passphrase: str | None) -> bytes:
             dst = sqlite3.connect(copy_path)
             src.backup(dst)
             # Secrets never go in the database copy, only (encrypted) in credentials.enc.
-            dst.execute(f"DELETE FROM settings WHERE key IN ({','.join('?' * len(settings.SECRETS))})",
-                        tuple(settings.SECRETS))
+            for (key,) in dst.execute("SELECT key FROM settings").fetchall():
+                if settings.is_secret(key):
+                    dst.execute("DELETE FROM settings WHERE key = ?", (key,))
             dst.commit()
             dst.execute("PRAGMA journal_mode = DELETE")
             dst.execute("VACUUM")
@@ -79,7 +80,7 @@ def create_backup(passphrase: str | None) -> bytes:
             dst.close()
 
         images = [f for f in db.UPLOAD_DIR.iterdir() if f.is_file()] if db.UPLOAD_DIR.exists() else []
-        creds = {k: settings.get(k) for k in sorted(settings.SECRETS) if settings.get(k)} if passphrase else {}
+        creds = {k: settings.get(k) for k in settings.secret_keys() if settings.get(k)} if passphrase else {}
 
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -170,7 +171,7 @@ def restore_backup(fileobj, passphrase: str = "", skip_credentials: bool = False
             raise BackupError("The app is busy sending a post. Try again in a minute.")
         try:
             safety = save_safety_backup()
-            current = {k: settings.get(k) for k in settings.SECRETS}
+            current = {k: settings.get(k) for k in settings.secret_keys()}
 
             src = sqlite3.connect(new_db)
             try:
@@ -191,8 +192,10 @@ def restore_backup(fileobj, passphrase: str = "", skip_credentials: bool = False
                     images += 1
 
             # Passwords: from the backup if unlocked, otherwise keep this PC's.
-            for key in settings.SECRETS:
-                value = (creds or {}).get(key) or current.get(key)
+            # Tokens of accounts the backup doesn't have are removed.
+            wanted = set(settings.secret_keys())
+            for key in sorted(wanted | set(current)):
+                value = ((creds or {}).get(key) or current.get(key)) if key in wanted else ""
                 settings.set(key, value or "")
 
             scheduler.recover_interrupted()

@@ -44,6 +44,7 @@ class Delivery:
 
 class Platform:
     key = ""
+    kind = ""   # which counting rules the page uses: "mastodon" or "bluesky"
     supports_remote_schedule = False
 
     @property

@@ -11,7 +11,8 @@ from flask import (Blueprint, abort, flash, jsonify, redirect, render_template, 
                    send_file, send_from_directory, session, url_for)
 
 from . import backup, db, images, scheduler, settings
-from .platforms import PLATFORMS, PublishError, all_platforms, get
+from . import platforms as sites
+from .platforms import PublishError, all_platforms, get, known
 
 bp = Blueprint("web", __name__)
 
@@ -59,7 +60,7 @@ def load_posts(where: str, args=(), order="ASC", limit=500) -> list[dict]:
     for p in posts:
         p["deliveries"] = [d for d in deliveries if d["post_id"] == p["id"]]
         for d in p["deliveries"]:
-            d["label"] = get(d["platform"]).label if d["platform"] in PLATFORMS else d["platform"]
+            d["label"] = get(d["platform"]).label if known(d["platform"]) else d["platform"]
         p["editable"], p["why_locked"] = editability(p)
     return posts
 
@@ -116,7 +117,7 @@ def new_post():
     except (KeyError, ValueError):
         pass
     form = {"date": date_s, "time": time_s, "text": "", "alt_text": "",
-            "chosen": [p.key for p in all_platforms() if p.is_configured()] or list(PLATFORMS)}
+            "chosen": [p.key for p in all_platforms() if p.is_configured()] or sites.keys()}
     return render_template("edit.html", post=None, form=form, errors=[],
                            back=request.args.get("from"))
 
@@ -156,7 +157,7 @@ def save_post(existing: dict | None):
     now_mode = f.get("action") == "now"
     text = f.get("text", "").replace("\r\n", "\n").strip()
     alt = f.get("alt_text", "").strip()
-    chosen = [k for k in PLATFORMS if f.get(f"platform_{k}")]
+    chosen = [k for k in sites.keys() if f.get(f"platform_{k}")]
     errors: list[str] = []
 
     # When
@@ -424,16 +425,23 @@ def upload(name: str):
 
 # ---- settings ---------------------------------------------------------------
 
-TEXT_SETTINGS = ["mastodon_instance", "mastodon_char_limit", "bluesky_handle", "bluesky_service",
-                 "late_policy", "late_minutes", "port"]
+TEXT_SETTINGS = ["bluesky_handle", "bluesky_service", "late_policy", "late_minutes", "port"]
+MASTODON_TEXT = ["instance", "name"]
 
 
 def _save_settings(f) -> bool:
     errors = []
-    for num, label in (("mastodon_char_limit", "Character limit"), ("late_minutes", "Late threshold"),
-                       ("port", "Port")):
+    for num, label in (("late_minutes", "Late threshold"), ("port", "Port")):
         if not f.get(num, "").strip().isdigit():
             errors.append(f"{label} must be a number.")
+    accounts = sites.mastodon_accounts()
+    removing = [a for a in accounts[1:] if f.get(f"remove_{a.key}")]
+    for a in removing:
+        n = db.one("SELECT COUNT(*) AS n FROM deliveries WHERE platform = ? AND status IN "
+                   "('pending','scheduled_remote','sending')", (a.key,))["n"]
+        if n:
+            errors.append(f"{a.label} still has {n} scheduled post(s). Untick {a.label} in "
+                          f"{'that post' if n == 1 else 'those posts'} first, then remove the account.")
     for e in errors:
         flash(e, "error")
     if errors:
@@ -443,44 +451,90 @@ def _save_settings(f) -> bool:
     for key in TEXT_SETTINGS:
         settings.set(key, f.get(key, "").strip())
     settings.set("allow_lan", "1" if f.get("allow_lan") else "0")
-    for key in ("mastodon_token", "bluesky_app_password"):
+
+    for a in accounts:
+        if a in removing:
+            continue
+        old_base = a.base
+        for name in MASTODON_TEXT:
+            key = f"{a.key}_{name}"
+            if key in f:
+                settings.set(key, f[key].strip())
+        if a.base != old_base:
+            # A new server: forget the old one's limit, then ask the new one.
+            settings.set(f"{a.key}_char_limit", "")
+            if a.base:
+                a.fetch_char_limit()
+
+    for key in ["bluesky_app_password"] + [f"{a.key}_token" for a in accounts if a not in removing]:
         if f.get(key, "").strip():
             settings.set(key, f[key].strip())
         if f.get(f"clear_{key}"):
             settings.set(key, "")
+
+    if removing:
+        for a in removing:
+            for name in MASTODON_TEXT + ["char_limit", "token"]:
+                settings.set(f"{a.key}_{name}", "")
+            flash(f"Removed {a.label}.", "ok")
+        settings.set_mastodon_extra_ids([n for n in settings.mastodon_extra_ids()
+                                         if f"mastodon{n}" not in {a.key for a in removing}])
     if restart:
         flash("Restart the app (or the PC) for the port or network change to take effect.", "warn")
     return True
 
 
+def _add_mastodon_account() -> str:
+    """Make room for one more Mastodon account. Returns its key.
+
+    Numbers are never reused, so old posts keep pointing at the account they went to."""
+    ids = settings.mastodon_extra_ids()
+    used = [int(r["platform"][8:]) for r in db.rows("SELECT DISTINCT platform FROM deliveries")
+            if r["platform"][8:].isdigit()]
+    n = max([1, *ids, *used]) + 1
+    settings.set_mastodon_extra_ids(ids + [n])
+    return f"mastodon{n}"
+
+
 @bp.route("/settings", methods=["GET", "POST"])
 def settings_page():
     if request.method == "POST":
-        if _save_settings(request.form):
-            flash("Settings saved.", "ok")
+        if not _save_settings(request.form):
+            return redirect(url_for("web.settings_page"))
+        if request.form.get("add_mastodon"):
+            key = _add_mastodon_account()
+            flash("Settings saved. Fill in the new Mastodon account below.", "ok")
+            return redirect(url_for("web.settings_page") + f"#{key}")
+        flash("Settings saved.", "ok")
         return redirect(url_for("web.settings_page"))
     values = {k: settings.get(k) for k in TEXT_SETTINGS + ["allow_lan"]}
-    has_secret = {k: bool(settings.get(k)) for k in ("mastodon_token", "bluesky_app_password")}
-    return render_template("settings.html", values=values, has_secret=has_secret,
+    accounts = [{"key": a.key, "label": a.label, "instance": a.setting("instance"), "name": a.setting("name"),
+                 "char_limit": a.char_limit, "has_token": bool(a.setting("token")), "first": i == 0}
+                for i, a in enumerate(sites.mastodon_accounts())]
+    has_secret = {"bluesky_app_password": bool(settings.get("bluesky_app_password"))}
+    return render_template("settings.html", values=values, has_secret=has_secret, accounts=accounts,
                            storage=settings.secret_storage_name())
 
 
 @bp.post("/settings/test/<key>")
 def test_platform(key: str):
     """Save whatever is in the form, then try logging in."""
-    if key not in PLATFORMS:
+    if key not in sites.keys():
         abort(404)
     if not _save_settings(request.form):
         return redirect(url_for("web.settings_page"))
     p = get(key)
+    anchor = f"#{key}"
     if not p.is_configured():
         flash(f"{p.label}: fill in the login details first.", "error")
     else:
         try:
-            flash(f"Saved. {p.label}: connected as {p.test()}.", "ok")
+            who = p.test()
+            limit = f" Posts can be up to {p.char_limit:,} characters." if p.kind == "mastodon" else ""
+            flash(f"Saved. {p.label}: connected as {who}.{limit}", "ok")
         except PublishError as e:
             flash(str(e), "error")
-    return redirect(url_for("web.settings_page"))
+    return redirect(url_for("web.settings_page") + anchor)
 
 
 # ---- backup and restore -----------------------------------------------------
