@@ -9,6 +9,8 @@
   const counters = {
     bluesky: (t) => (seg ? [...seg.segment(t)].length : [...t].length),
     mastodon: (t) => [...t.replace(URL_RE, "x".repeat(23)).replace(MENTION_RE, "$1")].length,
+    // Same as the server: Tumblr's limit is per paragraph, counted in characters (an emoji is one).
+    tumblr: (t) => Math.max(0, ...t.split("\n").map((line) => [...line].length)),
   };
 
   function update() {

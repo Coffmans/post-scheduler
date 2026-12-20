@@ -132,3 +132,21 @@ main.wide { max-width: 1200px; }
 .toast.error { background: var(--bad-bg); color: var(--bad); }
 .toast.warn { background: var(--warn-bg); color: var(--warn); }
 @media (max-width: 700px) { .cal .fc-toolbar { flex-wrap: wrap; gap: 8px; } }
+
+/* ---- emoji picker ---- */
+.post-label { display: flex; align-items: flex-end; justify-content: space-between; margin-top: 14px; }
+.post-label label { margin: 0 0 4px; }
+.btn.small { padding: 3px 10px; font-size: .85rem; margin-bottom: 4px; }
+.emoji-wrap { position: relative; }
+.emoji-panel { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; width: min(360px, 100%);
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0,0,0,.15); padding: 10px; }
+.emoji-panel[hidden] { display: none; }
+.form .emoji-panel input[type=search] { display: block; width: 100%; padding: 7px 10px; font: inherit; font-size: .9rem;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+.emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); max-height: 260px; overflow-y: auto; margin-top: 8px; }
+.emoji-group { grid-column: 1 / -1; font-size: .78rem; font-weight: 600; color: var(--muted); padding: 6px 2px 2px; }
+.emoji { font-size: 1.35rem; line-height: 1; padding: 6px 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+.emoji:hover, .emoji:focus-visible { background: var(--bg); outline: none; }
+.emoji-none { grid-column: 1 / -1; margin: 8px 2px; font-size: .9rem; }
+.emoji-tip { font-size: .78rem; margin: 6px 2px 0; }
