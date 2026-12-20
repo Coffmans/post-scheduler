@@ -23,7 +23,8 @@ DEFAULTS = {
     "port": "8080",
 }
 SECRETS = {"mastodon_token", "bluesky_app_password",
-           "tumblr_consumer_secret", "tumblr_token", "tumblr_token_secret"}
+           "tumblr_consumer_secret", "tumblr_token", "tumblr_token_secret",
+           "threads_token", "threads_app_secret", "imgbb_key"}
 KEYRING_SERVICE = "PostScheduler"
 
 # The first Mastodon account uses the "mastodon_..." keys. Each extra account

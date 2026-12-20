@@ -1,7 +1,7 @@
 # Post Scheduler
 
 Schedule posts (text, images or both) for Mastodon (Fosstodon, me.dm or any other server, one or
-several accounts), Bluesky and Tumblr from a page in your browser.
+several accounts), Bluesky, Tumblr and Threads from a page in your browser.
 It runs quietly on your Windows PC and publishes each post at the time you picked.
 
 ## Install (once, about 15 minutes)
@@ -24,6 +24,7 @@ It runs quietly on your Windows PC and publishes each post at the time you picke
    - **Bluesky:** Settings → Privacy and security → App passwords → Add. Use that app password,
      not your main password.
    - **Tumblr:** see [Setting up Tumblr](#setting-up-tumblr) below (about 5 minutes).
+   - **Threads:** see [Setting up Threads](#setting-up-threads) below (about 15 minutes).
 5. Bookmark **<http://localhost:8080>**.
 
 ## Setting up Tumblr
@@ -56,6 +57,58 @@ What a Tumblr post looks like:
 - An image goes at the top of the post, with your image description as its alt text.
 - Each paragraph can be up to 4,096 characters. Tumblr allows about 250 posts a day.
 
+## Setting up Threads
+
+Threads needs two free things, each made once: a Meta developer app (for posting) and an ImgBB
+key (for images). Meta changes its developer pages now and then, so the names below may be
+slightly different on screen.
+
+**The Meta app and access token**
+
+1. Open <https://developers.facebook.com/apps> and sign in with the Meta account linked to your
+   Threads profile. If asked, register as a developer (free).
+2. Click **Create app**. When asked for a use case, pick **Access the Threads API**. Name it
+   Post Scheduler. No business portfolio is needed.
+3. In the app, open **Use cases → Access the Threads API → Customize** (or **Permissions**) and
+   click **Add** next to `threads_content_publish`. (`threads_basic` is already there.)
+4. Open **App roles → Roles**, click **Add People**, choose **Threads Tester** and enter your
+   Threads username.
+5. In the Threads app or on threads.com, accept the invite: **Settings → Account → Website
+   permissions → Invites**.
+6. Back in the developer app, open the Threads use case's **Settings** and find the
+   **User Token Generator**. Click **Generate access token** next to your account, allow it, and
+   copy the token.
+7. In Post Scheduler: Settings → **Threads**, paste it into **Access token** and click
+   **Test connection**.
+
+The token lasts 60 days, and the app renews it automatically once a week while it's running,
+so you shouldn't need to do this again. If the PC is off for two months in a row, the token runs
+out: Settings will say so, and you generate a new one in step 6.
+(If your token turns out to last only an hour, paste the **Threads app secret** from the use
+case's Settings under **Advanced** and click Test connection again: the app swaps it for a 60-day
+token.)
+
+**Images (ImgBB)**
+
+Threads can't receive an image file directly. It only takes the web address of an image, and makes
+its own copy when the post goes out. So for each Threads post with an image, the app:
+
+1. re-saves the image as a JPG or PNG (this also removes hidden details such as GPS location),
+2. uploads it to ImgBB, set to **delete itself after one hour**,
+3. gives Threads the address, and Threads copies the image into your post.
+
+Anyone who had the ImgBB address could see the image during that hour, but the address is random
+and isn't published anywhere. To get the key: sign up at <https://api.imgbb.com> (free), click
+**Get API key**, and paste it into Settings → Threads → **ImgBB API key**.
+Text-only Threads posts work without it.
+
+What a Threads post looks like:
+
+- Up to 500 characters, with one image. Animated GIFs post as their first frame.
+- Your image description becomes the image's alt text.
+- Threads can't hold scheduled posts for the app, so **the PC needs to be on at posting time**,
+  as with Bluesky.
+
 ## Day to day
 
 - **Calendar** shows a week at a time, like Outlook. **Click an empty time slot** to start a post at
@@ -67,7 +120,7 @@ What a Tumblr post looks like:
 - The calendar is the first page you see at <http://localhost:8080>.
 - **New post** → pick the date and time → write the text and/or attach an image → **Schedule post**.
 - The counters under the text box show how close you are to each site's limit
-  (Bluesky 300; Tumblr 4,096 per paragraph; each Mastodon server's own limit, which the app reads
+  (Bluesky 300; Threads 500; Tumblr 4,096 per paragraph; each Mastodon server's own limit, which the app reads
   from the server when you change its address or click **Test connection**).
 - Add an **image description** so people using screen readers get the joke too.
 - On the main page you can **Edit**, **Post now**, **Copy** (to reuse an old post) or **Delete**.
@@ -76,7 +129,7 @@ What a Tumblr post looks like:
 
 ## Keeping the PC ready
 
-- **The PC needs to be on, awake and logged in** at posting time for Bluesky posts.
+- **The PC needs to be on, awake and logged in** at posting time for Bluesky and Threads posts.
   You can lock the screen; just don't sign out.
   - Settings → System → Power: set **Sleep** to **Never** (at least when plugged in).
   - Settings → Windows Update → Advanced options → **Active hours**: cover your posting times so
@@ -111,7 +164,7 @@ then run `setup.bat` again.
 **Settings → Backup and restore.**
 
 - **Download backup** saves your posts, images and settings in one `.zip` file.
-  To include your Bluesky app password, Mastodon tokens and Tumblr keys, enter a passphrase. They're encrypted
+  To include your Bluesky app password, Mastodon tokens, Tumblr keys and Threads and ImgBB keys, enter a passphrase. They're encrypted
   with it, so the file is safe to keep on a USB stick or in OneDrive. Without a passphrase, the
   backup has no passwords in it.
 - **Restore backup** replaces everything on this PC with the backup's contents. A copy of what was

@@ -1,5 +1,5 @@
-"""Every site the app can post to. To add one (X, Threads...), write a class
-like mastodon.py, bluesky.py or tumblr.py and list it in all_platforms().
+"""Every site the app can post to. To add one, write a class like
+mastodon.py, bluesky.py, tumblr.py or threads.py and list it in all_platforms().
 
 Mastodon can have several accounts (Fosstodon, me.dm, ...). Each one is its
 own "platform" with its own key: "mastodon" for the first, then "mastodon2",
@@ -12,6 +12,7 @@ from .. import settings
 from .base import Delivery, Platform, PublishError
 from .bluesky import Bluesky
 from .mastodon import Mastodon
+from .threads import Threads
 from .tumblr import Tumblr
 
 _MASTODON_KEY = re.compile(r"mastodon([2-9]|[1-9]\d+)?")
@@ -22,7 +23,7 @@ def mastodon_accounts() -> list[Mastodon]:
 
 
 def all_platforms() -> list[Platform]:
-    return [*mastodon_accounts(), Bluesky(), Tumblr()]
+    return [*mastodon_accounts(), Bluesky(), Tumblr(), Threads()]
 
 
 def keys() -> list[str]:
@@ -31,7 +32,7 @@ def keys() -> list[str]:
 
 def known(key: str) -> bool:
     """True for any key a post may have been sent with, including removed accounts."""
-    return key in ("bluesky", "tumblr") or bool(_MASTODON_KEY.fullmatch(key))
+    return key in ("bluesky", "tumblr", "threads") or bool(_MASTODON_KEY.fullmatch(key))
 
 
 def get(key: str) -> Platform:
@@ -39,6 +40,8 @@ def get(key: str) -> Platform:
         return Bluesky()
     if key == "tumblr":
         return Tumblr()
+    if key == "threads":
+        return Threads()
     if _MASTODON_KEY.fullmatch(key):
         return Mastodon(key)
     raise KeyError(key)
