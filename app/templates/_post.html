@@ -1,7 +1,7 @@
 <article class="post" id="post-{{ p.id }}">
   {% if p.image_file %}<img class="thumb" src="{{ url_for('web.upload', name=p.image_file) }}" alt="{{ p.alt_text }}">{% endif %}
   <div class="post-body">
-    <div class="when">{{ p.scheduled_at | when }}</div>
+    <div class="when">{{ p.scheduled_at | when }}{% if p.series_id %} <span class="muted">↻ weekly</span>{% endif %}</div>
     {% if p.text %}<p class="text">{{ p.text }}</p>{% else %}<p class="text muted">(image only)</p>{% endif %}
     <ul class="chips">
       {% for d in p.deliveries %}
@@ -39,5 +39,11 @@
     <form method="post" action="{{ url_for('web.delete_post', post_id=p.id) }}" onsubmit="return confirm('Delete this post from the list?')">
       <input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn danger">Delete</button>
     </form>
+    {% if p.series_waiting %}
+    <form method="post" action="{{ url_for('web.delete_remaining', post_id=p.id) }}" onsubmit="return confirm('Delete the {{ p.series_waiting }} post(s) in this weekly series that haven\'t gone out yet?')">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="list">
+      <button class="btn danger">Delete remaining ({{ p.series_waiting }})</button>
+    </form>
+    {% endif %}
   </div>
 </article>

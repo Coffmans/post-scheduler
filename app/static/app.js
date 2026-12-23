@@ -30,6 +30,28 @@
   form.querySelectorAll("input[data-key]").forEach((b) => b.addEventListener("change", update));
   update();
 
+  // Repeat weekly: say which posts will be made.
+  const repeat = document.getElementById("repeat");
+  if (repeat) {
+    const weeks = document.getElementById("repeat-weeks");
+    const note = document.getElementById("repeat-note");
+    const day = (d) => d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+    const describe = () => {
+      const first = new Date(`${form.elements.date.value}T12:00`);
+      const n = +weeks.value;
+      note.textContent = "";
+      if (!repeat.checked || isNaN(first) || !Number.isInteger(n) || n < 2 || n > +weeks.max) return;
+      const last = new Date(first);
+      last.setDate(last.getDate() + 7 * (n - 1));
+      const weekday = first.toLocaleDateString(undefined, { weekday: "long" });
+      note.textContent = `${n} posts, every ${weekday} from ${day(first)} to ${day(last)}`;
+    };
+    weeks.addEventListener("input", () => { repeat.checked = true; describe(); });
+    repeat.addEventListener("change", describe);
+    form.elements.date.addEventListener("change", describe);
+    describe();
+  }
+
   const file = document.getElementById("image");
   const preview = document.getElementById("preview");
   const imageNote = document.getElementById("image-note");

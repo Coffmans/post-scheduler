@@ -12,6 +12,14 @@
     <label>Date <input type="date" name="date" value="{{ form.date }}" required></label>
     <label>Time <input type="time" name="time" value="{{ form.time }}" required></label>
   </div>
+  {% if not post %}
+  <div class="repeat">
+    <label class="check"><input type="checkbox" name="repeat" id="repeat" value="1" {{ 'checked' if form.repeat }}> Repeat weekly</label>
+    <label class="check">for <input type="number" name="repeat_weeks" id="repeat-weeks" min="2" max="52"
+           value="{{ form.get('repeat_weeks', 10) }}"> weeks</label>
+    <span id="repeat-note" class="muted" role="status" aria-live="polite"></span>
+  </div>
+  {% endif %}
 
   <div class="post-label">
     <label for="text">Post</label>
@@ -63,5 +71,15 @@
     <a class="btn plain" href="{{ url_for('web.index') if back == 'list' else url_for('web.calendar', date=form.date) }}">Cancel</a>
   </div>
 </form>
+{% if post and post.series_id %}
+<form method="post" class="card series" action="{{ url_for('web.delete_remaining', post_id=post.id) }}"
+      onsubmit="return confirm('Delete the {{ post.series_waiting }} post(s) in this weekly series that haven\'t gone out yet?')">
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <input type="hidden" name="date" value="{{ form.date }}">
+  {% if back %}<input type="hidden" name="from" value="{{ back }}">{% endif %}
+  <strong>↻ Part of a weekly series.</strong> Changes above apply to this post only.
+  {% if post.series_waiting %}<div><button class="btn danger">Delete remaining posts ({{ post.series_waiting }})</button></div>{% endif %}
+</form>
+{% endif %}
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='emoji.js') }}"></script>{% endblock %}

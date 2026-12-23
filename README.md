@@ -119,6 +119,10 @@ What a Threads post looks like:
 - **List** shows the same posts as a list, with Post now, Copy, Retry and Delete.
 - The calendar is the first page you see at <http://localhost:8080>.
 - **New post** → pick the date and time → write the text and/or attach an image → **Schedule post**.
+- **Repeat weekly:** on a new post, tick **Repeat weekly** and set the number of weeks (2 to 52, counting
+  the first). Each week becomes its own post, marked ↻, that you can edit, move or delete by itself.
+  To stop a series, use **Delete remaining** on any of its posts (in the List, or after clicking one on
+  the calendar). It removes every post in the series that hasn't gone out yet.
 - The counters under the text box show how close you are to each site's limit
   (Bluesky 300; Threads 500; Tumblr 4,096 per paragraph; each Mastodon server's own limit, which the app reads
   from the server when you change its address or click **Test connection**).
