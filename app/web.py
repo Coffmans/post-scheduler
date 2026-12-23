@@ -314,19 +314,20 @@ def delete_post(post_id: int):
     post = posts[0]
     if any(d["status"] == "sending" for d in post["deliveries"]):
         flash("This post is being sent right now. Try again in a moment.", "error")
-        return redirect(url_for("web.index"))
+        return redirect(back_url())
     for d in post["deliveries"]:
         if d["status"] == "scheduled_remote" and db.parse(post["scheduled_at"]) > db.utcnow():
             err = cancel_remote(d)
             if err:
                 flash(err, "error")
-                return redirect(url_for("web.index"))
+                return redirect(back_url())
     db.execute("DELETE FROM posts WHERE id = ?", (post_id,))
     if post["image_file"]:
         remove_image_if_unused(post["image_file"])
     sent = any(d["status"] == "sent" for d in post["deliveries"])
-    flash("Removed from the list." + (" (Posts already published stay on the sites.)" if sent else ""), "ok")
-    return redirect(url_for("web.index"))
+    flash(f"Deleted the post for {fmt_when(post['scheduled_at'])}."
+          + (" Copies already published stay on the sites." if sent else ""), "ok")
+    return redirect(back_url())
 
 
 def delete_if_waiting(post_id: int) -> tuple[bool, str | None]:
@@ -366,7 +367,7 @@ def delete_remaining(post_id: int):
     if err:
         flash((f"{done} The rest are still scheduled. " if deleted else "") + err, "error")
     else:
-        flash(f"{done} Posts already published stay on the sites.", "ok")
+        flash(f"{done} Any already published stay on the sites.", "ok")
     return redirect(back_url())
 
 

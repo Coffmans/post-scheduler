@@ -1,3 +1,19 @@
+// Deleting can take several seconds when a site is holding copies of the posts.
+// Show that it's working, and block a second click meanwhile.
+(function () {
+  let busy = null;   // [button, its normal label]
+  document.addEventListener("submit", (e) => {
+    if (e.defaultPrevented || !e.target.dataset.busy || !e.submitter) return;
+    busy = [e.submitter, e.submitter.textContent];
+    e.submitter.disabled = true;
+    e.submitter.textContent = e.target.dataset.busy;
+  });
+  window.addEventListener("pageshow", () => {   // came back with the browser's Back button
+    if (busy) [busy[0].disabled, busy[0].textContent] = [false, busy[1]];
+    busy = null;
+  });
+})();
+
 (function () {
   const form = document.getElementById("post-form");
   if (!form) return;

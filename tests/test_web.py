@@ -102,3 +102,23 @@ def test_settings_save_and_test(client, sites):
     assert "connected as @me.bsky.social" in r.get_data(as_text=True)
     r = client.get("/settings").get_data(as_text=True)
     assert "abcd" not in r and "Saved. Leave blank" in r
+
+
+def test_delete_from_edit_page_returns_to_that_calendar_week(client, configured):
+    client.post("/new", data=form(client))
+    post = db.one("SELECT * FROM posts")
+    page = client.get(f"/posts/{post['id']}/edit?from=calendar").get_data(as_text=True)
+    assert f"/posts/{post['id']}/delete" in page and 'form="delete-form"' in page
+    assert "delete-form" not in client.get("/new").get_data(as_text=True)
+    date = form(client)["date"]
+    r = client.post(f"/posts/{post['id']}/delete", data={"csrf": client.csrf, "date": date, "from": "calendar"})
+    assert r.location.endswith(f"/calendar?date={date}")
+    assert "Deleted the post for" in client.get(r.location).get_data(as_text=True)
+    assert db.rows("SELECT * FROM posts") == []
+
+
+def test_delete_from_list_returns_to_list(client, configured):
+    client.post("/new", data=form(client))
+    pid = db.one("SELECT id FROM posts")["id"]
+    r = client.post(f"/posts/{pid}/delete", data={"csrf": client.csrf, "from": "list"})
+    assert r.location.endswith("/list")

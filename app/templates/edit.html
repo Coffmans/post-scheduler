@@ -69,10 +69,19 @@
     <button class="btn" name="action" value="now" formnovalidate
             onclick="return confirm('Publish this post right now?')">Post now</button>
     <a class="btn plain" href="{{ url_for('web.index') if back == 'list' else url_for('web.calendar', date=form.date) }}">Cancel</a>
+    {% if post %}<button class="btn danger" form="delete-form" id="delete-button">Delete{{ ' this post' if post.series_id }}</button>{% endif %}
   </div>
 </form>
+{% if post %}
+<form method="post" id="delete-form" action="{{ url_for('web.delete_post', post_id=post.id) }}" data-busy="Deleting…"
+      onsubmit="return confirm('Delete this post?')">
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <input type="hidden" name="date" value="{{ form.date }}">
+  {% if back %}<input type="hidden" name="from" value="{{ back }}">{% endif %}
+</form>
+{% endif %}
 {% if post and post.series_id %}
-<form method="post" class="card series" action="{{ url_for('web.delete_remaining', post_id=post.id) }}"
+<form method="post" class="card series" data-busy="Deleting…" action="{{ url_for('web.delete_remaining', post_id=post.id) }}"
       onsubmit="return confirm('Delete the {{ post.series_waiting }} post(s) in this weekly series that haven\'t gone out yet?')">
   <input type="hidden" name="csrf" value="{{ csrf_token }}">
   <input type="hidden" name="date" value="{{ form.date }}">
