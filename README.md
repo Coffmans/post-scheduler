@@ -116,6 +116,7 @@ What a Threads post looks like:
   Colors: blue = scheduled, green = sent, red = failed, orange = skipped.
   Hover over a post to see its full text and its status on each site. **Day** shows one day at a time
   (and is the default on narrow screens). Times snap to 15 minutes when dragging.
+- **To delete a scheduled post,** click it on the calendar and use **Delete** at the bottom of the page.
 - **List** shows the same posts as a list, with Post now, Copy, Retry and Delete.
 - The calendar is the first page you see at <http://localhost:8080>.
 - **New post** → pick the date and time → write the text and/or attach an image → **Schedule post**.

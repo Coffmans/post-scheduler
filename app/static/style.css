@@ -23,6 +23,7 @@ nav a { color: var(--muted); text-decoration: none; }
 nav a.on { color: var(--ink); font-weight: 600; }
 .btn { display: inline-block; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--card); color: var(--ink); font: inherit; font-size: .92rem; cursor: pointer; text-decoration: none; }
+.btn:disabled { opacity: .6; cursor: progress; }
 .btn:hover { border-color: var(--muted); }
 .btn.primary, nav a.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .btn.danger { color: var(--bad); }
@@ -72,6 +73,7 @@ button.link { background: none; border: 0; color: var(--accent); cursor: pointer
 .form.dragging { outline: 3px dashed var(--accent, #3b82f6); outline-offset: 4px; }
 .preview img { max-width: 260px; max-height: 260px; border-radius: 8px; margin-top: 10px; }
 .buttons { display: flex; gap: 10px; margin-top: 22px; }
+.buttons .danger { margin-left: auto; }
 .buttons.add-account { margin: 0 0 22px; }
 .help { color: var(--muted); font-size: .9rem; margin: 4px 0 8px; }
 code { font-size: .85em; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
