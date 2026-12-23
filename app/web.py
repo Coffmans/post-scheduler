@@ -19,6 +19,10 @@ from .platforms.tumblr import Tumblr
 bp = Blueprint("web", __name__)
 
 ACTIVE = ("pending", "scheduled_remote", "sending")
+MAX_REPEAT_WEEKS = 52
+# Posts of a weekly series that haven't gone out anywhere yet.
+SERIES_WAITING = ("series_id = ? AND scheduled_at > ? AND NOT EXISTS (SELECT 1 FROM deliveries d "
+                  "WHERE d.post_id = posts.id AND d.status IN ('sent','sending'))")
 
 
 # ---- helpers ----------------------------------------------------------------
@@ -64,6 +68,11 @@ def load_posts(where: str, args=(), order="ASC", limit=500) -> list[dict]:
         for d in p["deliveries"]:
             d["label"] = get(d["platform"]).label if known(d["platform"]) else d["platform"]
         p["editable"], p["why_locked"] = editability(p)
+    now_s = db.iso(db.utcnow())
+    waiting = {s: db.one(f"SELECT COUNT(*) AS n FROM posts WHERE {SERIES_WAITING}", (s, now_s))["n"]
+               for s in {p["series_id"] for p in posts if p["series_id"]}}
+    for p in posts:
+        p["series_waiting"] = waiting.get(p["series_id"], 0)
     return posts
 
 
@@ -175,6 +184,19 @@ def save_post(existing: dict | None):
         except ValueError:
             errors.append("Please pick a date and a time.")
 
+    # Repeat (new posts only): the same local time each week, also when the clocks change
+    repeat = bool(f.get("repeat")) and not existing
+    times = [when]
+    if repeat and now_mode:
+        errors.append("Repeat weekly starts at the date and time you picked. Click Schedule post, "
+                      "or untick Repeat weekly to post now.")
+    elif repeat:
+        weeks = f.get("repeat_weeks", "").strip()
+        if not (weeks.isascii() and weeks.isdigit() and 2 <= int(weeks) <= MAX_REPEAT_WEEKS):
+            errors.append(f"Repeat weekly: enter a number of weeks from 2 to {MAX_REPEAT_WEEKS}.")
+        elif when:
+            times = [(naive + timedelta(weeks=i)).astimezone().astimezone(timezone.utc) for i in range(int(weeks))]
+
     # Image
     new_image = None
     upload = request.files.get("image")
@@ -205,7 +227,8 @@ def save_post(existing: dict | None):
 
     if errors:
         form = {"date": f.get("date", ""), "time": f.get("time", ""), "text": text, "alt_text": alt,
-                "chosen": chosen, "copy_image": copy_image}
+                "chosen": chosen, "copy_image": copy_image,
+                "repeat": repeat, "repeat_weeks": f.get("repeat_weeks", "")}
         return render_template("edit.html", post=existing, form=form, errors=errors,
                                back=request.form.get("from")), 400
 
@@ -231,20 +254,24 @@ def save_post(existing: dict | None):
         c.execute("BEGIN")
         if existing:
             post_id = existing["id"]
+            post_ids = [post_id]
             c.execute("UPDATE posts SET text=?, image_file=?, alt_text=?, scheduled_at=?, updated_at=? WHERE id=?",
                       (text, image_file, alt, when_s, now_s, post_id))
             c.execute(f"DELETE FROM deliveries WHERE post_id = ? AND platform NOT IN ({','.join('?' * len(chosen))})",
                       (post_id, *chosen))
         else:
-            post_id = c.execute(
-                "INSERT INTO posts (text, image_file, alt_text, scheduled_at, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)", (text, image_file, alt, when_s, now_s, now_s)).lastrowid
-        for key in chosen:
-            c.execute(
-                "INSERT INTO deliveries (post_id, platform) VALUES (?, ?) "
-                "ON CONFLICT(post_id, platform) DO UPDATE SET status='pending', attempts=0, next_attempt_at=NULL, "
-                "remote_id=NULL, remote_tried=0, url=NULL, error=NULL, sent_at=NULL, late=0",
-                (post_id, key))
+            series_id = uuid.uuid4().hex if repeat else None
+            post_ids = [c.execute(
+                "INSERT INTO posts (text, image_file, alt_text, scheduled_at, created_at, updated_at, series_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)", (text, image_file, alt, db.iso(t), now_s, now_s, series_id)).lastrowid
+                for t in times]
+        for post_id in post_ids:
+            for key in chosen:
+                c.execute(
+                    "INSERT INTO deliveries (post_id, platform) VALUES (?, ?) "
+                    "ON CONFLICT(post_id, platform) DO UPDATE SET status='pending', attempts=0, next_attempt_at=NULL, "
+                    "remote_id=NULL, remote_tried=0, url=NULL, error=NULL, sent_at=NULL, late=0",
+                    (post_id, key))
         c.execute("COMMIT")
 
     if old_image and old_image != image_file:
@@ -257,6 +284,8 @@ def save_post(existing: dict | None):
         flash(f"Saved, but {' and '.join(missing)} {'isn' if len(missing) == 1 else 'aren'}'t set up yet. Add your login in Settings before the post time.", "warn")
     elif now_mode:
         flash("Posting now. Refresh in a few seconds to see the result.", "ok")
+    elif repeat:
+        flash(f"Scheduled {len(times)} weekly posts, from {fmt_when(when_s)} to {fmt_when(db.iso(times[-1]))}.", "ok")
     else:
         flash(f"Scheduled for {fmt_when(when_s)}.", "ok")
     scheduler.poke()
@@ -298,6 +327,47 @@ def delete_post(post_id: int):
     sent = any(d["status"] == "sent" for d in post["deliveries"])
     flash("Removed from the list." + (" (Posts already published stay on the sites.)" if sent else ""), "ok")
     return redirect(url_for("web.index"))
+
+
+def delete_if_waiting(post_id: int) -> tuple[bool, str | None]:
+    """Delete one post of a series unless it has gone out. Returns (deleted, error message)."""
+    for _ in range(3):
+        posts = load_posts("id = ?", (post_id,))   # fresh: the scheduler may have just handed it to a site
+        if not posts or not posts[0]["editable"] or db.parse(posts[0]["scheduled_at"]) <= db.utcnow():
+            return False, None
+        for d in posts[0]["deliveries"]:
+            err = cancel_remote(d)
+            if err:
+                return False, err
+        gone = db.execute("DELETE FROM posts WHERE id = ? AND NOT EXISTS (SELECT 1 FROM deliveries d "
+                          "WHERE d.post_id = posts.id AND d.status IN ('scheduled_remote','sending','sent'))",
+                          (post_id,)).rowcount
+        if gone:
+            if posts[0]["image_file"]:
+                remove_image_if_unused(posts[0]["image_file"])
+            return True, None
+    return False, "A post was being handed to a site just now. Try again in a moment."
+
+
+@bp.post("/posts/<int:post_id>/delete-remaining")
+def delete_remaining(post_id: int):
+    """Delete every post of this post's weekly series that hasn't gone out yet."""
+    post = db.one("SELECT series_id FROM posts WHERE id = ?", (post_id,))
+    if not post or not post["series_id"]:
+        abort(404)
+    deleted, err = 0, None
+    for r in db.rows(f"SELECT id FROM posts WHERE {SERIES_WAITING} ORDER BY scheduled_at",
+                     (post["series_id"], db.iso(db.utcnow()))):
+        gone, err = delete_if_waiting(r["id"])
+        deleted += gone
+        if err:
+            break
+    done = f"Deleted {deleted} post{'' if deleted == 1 else 's'} from the weekly series."
+    if err:
+        flash((f"{done} The rest are still scheduled. " if deleted else "") + err, "error")
+    else:
+        flash(f"{done} Posts already published stay on the sites.", "ok")
+    return redirect(back_url())
 
 
 @bp.post("/posts/<int:post_id>/now")
@@ -384,6 +454,7 @@ def api_events():
                 "sites": ", ".join(f'{d["label"]}: {d["status"].replace("_remote", "").replace("_", " ")}'
                                    for d in p["deliveries"]),
                 "editable": p["editable"],
+                "repeats": bool(p["series_id"]),
                 "editUrl": url_for("web.edit_post", post_id=p["id"], **{"from": "calendar"}),
                 "listUrl": url_for("web.index") + f"#post-{p['id']}",
             },

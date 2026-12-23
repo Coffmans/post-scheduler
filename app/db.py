@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS posts (
     alt_text      TEXT NOT NULL DEFAULT '',
     scheduled_at  TEXT NOT NULL,
     created_at    TEXT NOT NULL,
-    updated_at    TEXT NOT NULL
+    updated_at    TEXT NOT NULL,
+    series_id     TEXT      -- shared by the posts of one weekly repeat
 );
 CREATE TABLE IF NOT EXISTS deliveries (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -56,6 +57,9 @@ def init() -> None:
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     with conn() as c:
         c.executescript(SCHEMA)
+        # Databases (and backups) made before weekly repeats don't have this column yet.
+        if "series_id" not in {r["name"] for r in c.execute("PRAGMA table_info(posts)")}:
+            c.execute("ALTER TABLE posts ADD COLUMN series_id TEXT")
 
 
 @contextmanager

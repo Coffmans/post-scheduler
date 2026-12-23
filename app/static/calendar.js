@@ -91,7 +91,7 @@
       }
       const body = document.createElement("div");
       const time = document.createElement("b");
-      time.textContent = arg.timeText + " ";
+      time.textContent = arg.timeText + (p.repeats ? " ↻ " : " ");
       const text = document.createElement("span");
       text.textContent = arg.event.title;
       body.append(time, text);
